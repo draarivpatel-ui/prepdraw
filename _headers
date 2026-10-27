@@ -1,0 +1,56 @@
+# HTTP response headers for every file the site serves. Hosts that read this file (Cloudflare Pages, Netlify) take
+# it from the published folder (dist/, made by tools/build.js); tools/serve.js applies it locally so the preview runs
+# under the real policy. GitHub Pages does not read it, so every HTML page also carries the same policy in a
+# <meta http-equiv="Content-Security-Policy"> tag, minus frame-ancestors, which a meta tag cannot carry
+# (test/headers.test.js checks that the two agree; docs/DECISIONS.md D3 has the source).
+#
+# Rules for editing:
+# - No path may get the same header from two rules: hosts join matching rules with a comma, which would turn two
+#   policies into nonsense. So the headers every file shares sit under /*, and the Content-Security-Policy is given
+#   path by path (tools/build.js and test/headers.test.js check that every built file gets exactly one).
+# - The page policy has connect-src 'none': the app makes no network request at all, not even to its own origin.
+# - The service worker, /sw.js, gets its own policy with connect-src 'self', so it can keep the site's own files for
+#   offline use; nothing else (D31). A worker obeys the policy sent with its own script, not the page's.
+# - media-src blob: lets a recording made on this device play back; manifest-src 'self' lets the browser read the
+#   web app manifest (default-src 'none' would block it).
+# - The microphone is allowed for this origin only, and the app asks for it only when recording is turned on.
+# - A new file at the top level of the site needs its own rule below, or the build fails.
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: accelerometer=(), autoplay=(self), bluetooth=(), browsing-topics=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(self), midi=(), payment=(), serial=(), usb=(), xr-spatial-tracking=()
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-origin
+  X-Frame-Options: DENY
+  Cache-Control: public, max-age=0, must-revalidate
+
+/
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'
+
+/index.html
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'
+
+/404.html
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'
+
+/robots.txt
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'
+
+/manifest.webmanifest
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'
+
+/app/*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'
+
+/privacy/*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'
+
+/assets/*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'
+
+/js/*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'
+
+/sw.js
+  Content-Security-Policy: default-src 'none'; connect-src 'self'

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>What Prepdraw stores</title>
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#1d2430">
+<link rel="stylesheet" href="../assets/tokens.css">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../js/ui/theme.js"></script>
+</head>
+<body>
+<header class="bar bar-edge">
+<a class="wordmark" href="../">Prepdraw</a>
+<a class="btn" href="../app/">Open the practice room</a>
+</header>
+<main>
+<div class="prose">
+<h1>What Prepdraw stores</h1>
+<p>Everything Prepdraw keeps stays in this browser, on this device. Nothing is sent anywhere. The page is built so that it cannot make a network request, there are no accounts and no analytics, and the people who made it cannot see anything you do.</p>
+<h2>Where each thing is kept</h2>
+<ul>
+<li><strong>Local storage.</strong> Your settings, and the round in progress: the cards dealt, the topic you chose, the clocks, your outline and your scores, until you save or discard the round.</li>
+<li><strong>The browser's database (IndexedDB).</strong> Your log of rounds, your topic lists and, only if you turn recording on in Settings, the audio of your speeches, each kept with its round.</li>
+<li><strong>The browser's cache.</strong> A copy of Prepdraw's own pages, styles, fonts and scripts, so the practice room opens with the Wi-Fi off. Nothing of yours is in it.</li>
+</ul>
+<p>The microphone is used only when you turn recording on, and only while a speech is running. Prepdraw asks for it at the moment you turn recording on, never when a page loads.</p>
+<h2>When the browser clears it on its own</h2>
+<p>Unless your browser has agreed to keep Prepdraw's data, it may clear everything above on its own, all at once, when the device runs short of space or Prepdraw has not been opened for a while. Prepdraw asks the browser to keep it when you save a round or turn recording on, never when a page loads; the browser decides, and the Log says which applies. Opening Prepdraw often, or installing it as an app, makes clearing less likely, and a downloaded copy keeps your log safe.</p>
+<h2>Taking it with you, and removing it</h2>
+<p>Download JSON or Download CSV, at the bottom of the Log, saves a copy of your log as a file in your downloads folder, and each recording has its own download. Prepdraw does not see where they go.</p>
+<p>Delete all, also at the bottom of the Log, removes everything above at once, the offline copy included. Clearing your browser's site data for Prepdraw does the same.</p>
+</div>
+</main>
+<footer class="foot">
+<p>Prepdraw is an independent practice tool, not affiliated with or endorsed by UIL, the NSDA or TFA.</p>
+<ul>
+<li><a href="../">About Prepdraw</a></li>
+<li><a href="../app/">Practice room</a></li>
+</ul>
+</footer>
+</body>
+</html>
