@@ -1,0 +1,15 @@
+{
+  "name": "prepdraw",
+  "private": true,
+  "type": "module",
+  "description": "A free, offline practice room for extemporaneous speakers. No runtime or development dependencies.",
+  "license": "MIT",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test --test-concurrency=2 \"test/**/*.test.js\"",
+    "build": "node tools/build.js",
+    "serve": "node tools/serve.js",
+    "check": "node tools/check-no-network.js",
+    "clock": "node tools/e2e/real-clock.js"
+  }
+}

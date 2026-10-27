@@ -1,0 +1,312 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { CACHE_PREFIX, DB_NAME, PREFIX, StoreError, isQuotaError, keeper, kvStore, openDatabase, openStore } from '../src/engine/store.js';
+import { emptyBallot, makeRoundRecord, setScore } from '../src/engine/ballot.js';
+import { createTimer, start } from '../src/engine/clock.js';
+import { getPreset } from '../src/engine/formats.js';
+import { parseTopics } from '../src/engine/bank.js';
+import { fakeCaches, fakeIndexedDB, fakeLocalStorage } from './helpers/fake-storage.js';
+import { loadFormats } from './helpers/formats.js';
+
+const formats = loadFormats();
+const cats = formats.ballot.categories;
+
+function round(i, extra = {}) {
+  return makeRoundRecord({
+    id: `round${i}`,
+    at: Date.UTC(2026, 9, 1, 12, i),
+    preset: getPreset(formats, 'uil-persuasive'),
+    topic: `Invented question ${i}?`,
+    prepUsedMs: 1_800_000,
+    speechMs: 410_000,
+    ballot: setScore(emptyBallot(cats), 'analysis', 1 + (i % 5), formats.ballot.scale),
+    ...extra,
+  });
+}
+
+test('with both backends the log lives in IndexedDB and settings in localStorage', async () => {
+  const store = await openStore({ storage: fakeLocalStorage(), indexedDB: fakeIndexedDB() });
+  assert.deepEqual({ ...store.status, problem: null }, { settings: 'localstorage', log: 'indexeddb', recordings: 'indexeddb', temporary: false, problem: null, merged: { rounds: 0, topics: 0, waiting: 0 }, mergeProblem: null });
+  assert.ok(store.recordings);
+});
+
+test('a saved round reads back exactly and the log is newest first', async () => {
+  const store = await openStore({ storage: fakeLocalStorage(), indexedDB: fakeIndexedDB() });
+  await store.rounds.add(round(1));
+  await store.rounds.add(round(3));
+  await store.rounds.add(round(2));
+  const list = await store.rounds.list();
+  assert.deepEqual(list.map((r) => r.id), ['round3', 'round2', 'round1']);
+  assert.deepEqual(await store.rounds.get('round2'), round(2));
+  assert.equal(await store.rounds.get('missing'), null);
+});
+
+test('the log survives closing and reopening the store', async () => {
+  const storage = fakeLocalStorage();
+  const idb = fakeIndexedDB();
+  const a = await openStore({ storage, indexedDB: idb });
+  await a.rounds.add(round(7));
+  a.settings.set({ chime: false });
+  a.close();
+  const b = await openStore({ storage, indexedDB: idb });
+  assert.deepEqual((await b.rounds.list()).map((r) => r.id), ['round7']);
+  assert.deepEqual(b.settings.get({ chime: true, theme: 'auto' }), { chime: false, theme: 'auto' });
+});
+
+test('a round that fails validation is refused and nothing is stored', async () => {
+  const store = await openStore({ storage: fakeLocalStorage(), indexedDB: fakeIndexedDB() });
+  await assert.rejects(store.rounds.add({ v: 1, id: 'x' }), (e) => e instanceof StoreError && e.code === 'bad-input');
+  assert.equal((await store.rounds.list()).length, 0);
+});
+
+test('damaged records in the database are skipped and counted, not shown', async () => {
+  const idb = fakeIndexedDB();
+  const store = await openStore({ storage: fakeLocalStorage(), indexedDB: idb });
+  await store.rounds.add(round(1));
+  idb._dbs.get(DB_NAME).stores.get('rounds').set('junk', { id: 'junk', v: 1, topic: 42 });
+  const list = await store.rounds.list();
+  assert.deepEqual(list.map((r) => r.id), ['round1']);
+  assert.equal(store.rounds.rejected, 1);
+});
+
+test('when the database is full the new round fails with a clear message and the log is untouched', async () => {
+  const one = JSON.stringify(round(1)).length;
+  const store = await openStore({ storage: fakeLocalStorage(), indexedDB: fakeIndexedDB({ quotaBytes: one * 2 + 10 }) });
+  await store.rounds.add(round(1));
+  await store.rounds.add(round(2));
+  await assert.rejects(store.rounds.add(round(3)), (e) => e instanceof StoreError && e.code === 'quota' && /out of storage space/.test(e.message) && /Export the log/.test(e.message));
+  assert.deepEqual((await store.rounds.list()).map((r) => r.id), ['round2', 'round1']);
+});
+
+test('a log kept in localStorage while the database was closed moves into it at the next start (D36)', async () => {
+  const storage = fakeLocalStorage();
+  const idb = fakeIndexedDB({ failOpen: true });
+  const closed = await openStore({ storage, indexedDB: idb });
+  assert.equal(closed.status.log, 'localstorage');
+  await closed.rounds.add(round(1));
+  await closed.rounds.add(round(2));
+  await closed.topics.replace(parseTopics('Fallback invented?').topics);
+  // Next visit: the database opens. One round is already there under the same id; the database copy wins.
+  const idb2 = fakeIndexedDB();
+  const pre = await openStore({ storage: fakeLocalStorage(), indexedDB: idb2 });
+  const mine = { ...round(2), notes: 'The copy already in the database.' };
+  await pre.rounds.add(mine);
+  const store = await openStore({ storage, indexedDB: idb2 });
+  assert.deepEqual(store.status.merged, { rounds: 1, topics: 1, waiting: 0 });
+  assert.deepEqual((await store.rounds.list()).map((r) => r.id), ['round2', 'round1']);
+  assert.equal((await store.rounds.get('round2')).notes, 'The copy already in the database.');
+  assert.deepEqual((await store.topics.list()).map((t) => t.text), ['Fallback invented?']);
+  assert.equal(storage.getItem('prepdraw:v1:table:rounds'), null, 'the fallback table is gone once the database has it');
+});
+
+test('when the move into the database fails, the fallback rows stay where they are and the screen is told', async () => {
+  const storage = fakeLocalStorage();
+  const closed = await openStore({ storage, indexedDB: fakeIndexedDB({ failOpen: true }) });
+  await closed.rounds.add(round(1));
+  await closed.rounds.add(round(2));
+  const before = storage.getItem('prepdraw:v1:table:rounds');
+  const store = await openStore({ storage, indexedDB: fakeIndexedDB({ quotaBytes: 10 }) });
+  assert.equal(store.status.merged.waiting, 2);
+  assert.match(String(store.status.mergeProblem), /still kept/);
+  assert.equal(storage.getItem('prepdraw:v1:table:rounds'), before, 'nothing was lost');
+});
+
+test('replacing the topic bank is all or nothing', async () => {
+  const bank = parseTopics('First invented?\nSecond invented?').topics;
+  const big = parseTopics(Array.from({ length: 300 }, (_, i) => `Bulk invented question ${i}?`).join('\n')).topics;
+  const store = await openStore({ storage: fakeLocalStorage(), indexedDB: fakeIndexedDB({ quotaBytes: 4000 }) });
+  await store.topics.replace(bank);
+  await assert.rejects(store.topics.replace(big), (e) => e.code === 'quota');
+  assert.deepEqual((await store.topics.list()).map((t) => t.text).sort(), ['First invented?', 'Second invented?']);
+});
+
+test('when IndexedDB will not open, the log falls back to localStorage and says so', async () => {
+  const storage = fakeLocalStorage();
+  const store = await openStore({ storage, indexedDB: fakeIndexedDB({ failOpen: true }) });
+  assert.equal(store.status.log, 'localstorage');
+  assert.equal(store.status.recordings, 'none');
+  assert.equal(store.recordings, null);
+  assert.match(store.status.problem, /could not open its storage/);
+  await store.rounds.add(round(4));
+  const again = await openStore({ storage, indexedDB: null });
+  assert.deepEqual((await again.rounds.list()).map((r) => r.id), ['round4']);
+});
+
+test('a database that never answers is given up on after the timeout', async () => {
+  await assert.rejects(openDatabase(fakeIndexedDB({ hangOpen: true }), { timeoutMs: 50 }), (e) => e.code === 'unavailable');
+  const store = await openStore({ storage: fakeLocalStorage(), indexedDB: fakeIndexedDB({ hangOpen: true }), timeoutMs: 50 });
+  assert.equal(store.status.log, 'localstorage');
+});
+
+test('with no storage at all everything works for this visit and status says it is temporary', async () => {
+  const store = await openStore({ storage: fakeLocalStorage({ refuse: true }), indexedDB: null });
+  assert.equal(store.status.temporary, true);
+  assert.equal(store.status.log, 'memory');
+  await store.rounds.add(round(5));
+  assert.equal((await store.rounds.list()).length, 1);
+  store.settings.set({ a: 1 });
+  assert.deepEqual(store.settings.get(), { a: 1 });
+});
+
+test('a full localStorage keeps the old settings and reports the quota', async () => {
+  const storage = fakeLocalStorage({ quotaChars: 400 });
+  const store = await openStore({ storage, indexedDB: fakeIndexedDB() });
+  store.settings.set({ theme: 'dark' });
+  assert.throws(() => store.settings.set({ theme: 'x'.repeat(1000) }), (e) => e instanceof StoreError && e.code === 'quota');
+  assert.deepEqual(store.settings.get(), { theme: 'dark' });
+});
+
+test('damaged settings text gives the defaults and is backed up before it is overwritten', async () => {
+  const storage = fakeLocalStorage();
+  storage.setItem(`${PREFIX}settings`, '{not json');
+  const store = await openStore({ storage, indexedDB: fakeIndexedDB() });
+  assert.deepEqual(store.settings.get({ chime: true }), { chime: true });
+  store.settings.set({ chime: false });
+  assert.equal(storage.getItem(`${PREFIX}damaged:settings`), '{not json');
+  assert.deepEqual(store.settings.get(), { chime: false });
+});
+
+test('the round in progress is saved, restored and cleared; a damaged one is ignored', async () => {
+  const store = await openStore({ storage: fakeLocalStorage(), indexedDB: fakeIndexedDB() });
+  const timer = start(createTimer({ durationMs: 1_800_000 }), 1000);
+  store.current.set({ v: 1, phase: 'prep', timer, topic: 'Invented?' });
+  assert.deepEqual(store.current.get(), { v: 1, phase: 'prep', timer, topic: 'Invented?' });
+  store.current.set({ v: 1, phase: 'prep', timer: { ...timer, status: 'warp' } });
+  assert.equal(store.current.get(), null);
+  store.current.clear();
+  assert.equal(store.current.get(), null);
+  assert.throws(() => store.current.set(/** @type {any} */ ({ phase: 'prep' })), StoreError);
+});
+
+test('recordings are kept per round and go when their round is deleted', async () => {
+  const store = await openStore({ storage: fakeLocalStorage(), indexedDB: fakeIndexedDB() });
+  await store.rounds.add(round(1));
+  const blob = new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'audio/webm' });
+  await store.recordings.put({ id: 'rec1', roundId: 'round1', blob, mime: 'audio/webm', durationMs: 4000 });
+  const back = await store.recordings.get('rec1');
+  assert.equal(back.mime, 'audio/webm');
+  assert.equal(back.blob.size, 4);
+  await store.rounds.remove('round1');
+  assert.equal(await store.recordings.get('rec1'), null);
+  assert.equal((await store.rounds.list()).length, 0);
+});
+
+test('Delete all clears every Prepdraw store and cache, and nothing that belongs to anyone else', async () => {
+  const storage = fakeLocalStorage();
+  storage.setItem('another-app:key', 'keep me');
+  const caches = fakeCaches([`${CACHE_PREFIX}v1`, 'another-app-cache']);
+  const store = await openStore({ storage, indexedDB: fakeIndexedDB(), caches });
+  await store.rounds.add(round(1));
+  await store.topics.replace(parseTopics('Invented?').topics);
+  await store.recordings.put({ id: 'rec1', roundId: 'round1', blob: new Blob(['x']), mime: 'audio/webm', durationMs: 1 });
+  store.settings.set({ chime: false });
+  store.current.set({ v: 1, phase: 'draw', timer: null });
+  const result = await store.wipeAll();
+  assert.deepEqual(result, { ok: true, failed: [] });
+  assert.equal((await store.rounds.list()).length, 0);
+  assert.equal((await store.topics.list()).length, 0);
+  assert.equal((await store.recordings.list()).length, 0);
+  assert.equal(store.current.get(), null);
+  assert.deepEqual(store.settings.get(), {});
+  assert.equal(storage.getItem('another-app:key'), 'keep me');
+  assert.deepEqual([...caches._names], ['another-app-cache']);
+});
+
+test('isQuotaError knows the shapes browsers use', () => {
+  assert.equal(isQuotaError({ name: 'QuotaExceededError' }), true);
+  assert.equal(isQuotaError({ name: 'NS_ERROR_DOM_QUOTA_REACHED' }), true);
+  assert.equal(isQuotaError({ code: 22 }), true);
+  assert.equal(isQuotaError(new StoreError('quota', 'x')), true);
+  assert.equal(isQuotaError(new StoreError('unavailable', 'x')), false);
+  assert.equal(isQuotaError(new Error('other')), false);
+  assert.equal(isQuotaError(null), false);
+});
+
+test('kvStore keeps values in memory when localStorage refuses access', () => {
+  const kv = kvStore(fakeLocalStorage({ refuse: true }));
+  assert.equal(kv.persistent, false);
+  kv.set('a', { b: 1 });
+  assert.deepEqual(kv.get('a'), { b: 1 });
+  kv.remove('a');
+  assert.equal(kv.get('a', 'none'), 'none');
+  assert.equal(kvStore(null).persistent, false);
+});
+
+// Asking the browser to keep the data (M2 review round 1, B2; D41). A stand-in for navigator.storage counts the calls.
+function fakeManager({ persisted = false, grant = false, persistedThrows = false, persistThrows = false } = {}) {
+  const calls = { persisted: 0, persist: 0 };
+  let mode = persisted;
+  return {
+    calls,
+    async persisted() {
+      calls.persisted += 1;
+      if (persistedThrows) throw new TypeError('storage is disabled');
+      return mode;
+    },
+    async persist() {
+      calls.persist += 1;
+      if (persistThrows) throw new TypeError('storage is disabled');
+      if (grant) mode = true;
+      return grant;
+    },
+  };
+}
+
+test('keeper: reading the state never makes the request', async () => {
+  const m = fakeManager();
+  const k = keeper(m);
+  assert.equal(await k.state(), 'may-clear');
+  assert.equal(await k.state(), 'may-clear');
+  assert.deepEqual(m.calls, { persisted: 2, persist: 0 });
+  assert.equal(k.asked, false);
+  assert.equal(await keeper(fakeManager({ persisted: true })).state(), 'kept');
+});
+
+test('keeper: a granted request answers kept, and a site already kept is not asked again', async () => {
+  const m = fakeManager({ grant: true });
+  const k = keeper(m);
+  assert.equal(await k.ask(), 'kept');
+  assert.equal(m.calls.persist, 1);
+  assert.equal(await k.state(), 'kept');
+  const already = fakeManager({ persisted: true });
+  assert.equal(await keeper(already).ask(), 'kept');
+  assert.equal(already.calls.persist, 0, 'no request when the browser already keeps the data');
+});
+
+test('keeper: a refused request answers may-clear, and the browser is asked at most once per page load', async () => {
+  const m = fakeManager({ grant: false });
+  const k = keeper(m);
+  const first = k.ask();
+  const second = k.ask();
+  assert.equal(first, second, 'a second save while the first answer is pending shares it');
+  assert.equal(await first, 'may-clear');
+  assert.equal(await k.ask(), 'may-clear');
+  assert.equal(m.calls.persist, 1, 'one request, so a browser that prompts is not asked again on the next save');
+  assert.equal(k.asked, true);
+});
+
+test('keeper: no Storage API, or one that throws, answers unknown and never throws', async () => {
+  for (const manager of [null, undefined, {}, { persisted: 'yes' }]) {
+    const k = keeper(/** @type {any} */ (manager));
+    assert.equal(await k.state(), 'unknown');
+    assert.equal(await k.ask(), 'unknown');
+  }
+  assert.equal(await keeper(fakeManager({ persistedThrows: true })).state(), 'unknown');
+  assert.equal(await keeper(fakeManager({ persistThrows: true })).ask(), 'unknown');
+  // persisted() missing but persist() present: still asks.
+  let asked = 0;
+  assert.equal(await keeper({ persist: async () => (asked += 1, true) }).ask(), 'kept');
+  assert.equal(asked, 1);
+});
+
+test('openStore carries the keeper, and makes no request while it opens', async () => {
+  const m = fakeManager();
+  const store = await openStore({ storage: fakeLocalStorage(), indexedDB: fakeIndexedDB(), storageManager: m, dbName: 'keep-test' });
+  assert.deepEqual(m.calls, { persisted: 0, persist: 0 }, 'opening the store reads nothing and asks nothing');
+  assert.equal(await store.keep.state(), 'may-clear');
+  await store.rounds.add(round(1));
+  assert.equal(m.calls.persist, 0, 'saving a round in the store does not ask by itself; the page asks after a save');
+  store.close();
+  const none = await openStore({ storage: fakeLocalStorage() });
+  assert.equal(await none.keep.ask(), 'unknown');
+});

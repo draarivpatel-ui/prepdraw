@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>Practice room, Prepdraw</title>
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#1d2430">
+<link rel="stylesheet" href="../assets/tokens.css">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../js/ui/theme.js"></script>
+<script type="module" src="../js/ui/main.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the practice room</a>
+<header class="bar">
+<a class="wordmark" href="../">Prepdraw</a>
+<nav aria-label="Practice room">
+<ul>
+<li><a href="#round" data-nav="round">Round</a></li>
+<li><a href="#topics" data-nav="topics">Topics</a></li>
+<li><a href="#log" data-nav="log">Log</a></li>
+<li><a href="#settings" data-nav="settings">Settings</a></li>
+</ul>
+</nav>
+</header>
+
+<main id="main" tabindex="-1">
+<noscript><p class="notice">Prepdraw needs JavaScript to run its clocks. Nothing it runs leaves your device.</p></noscript>
+<p id="loading" class="notice" role="status">Opening the practice room.</p>
+<p id="storage-warning" class="notice" data-tone="caution" role="status" hidden></p>
+
+<section id="view-round" data-view="round" aria-label="Practice round" hidden>
+<nav class="stages" aria-label="Round stages">
+<ol>
+<li data-stage="draw"><span class="n">1</span> Draw</li>
+<li data-stage="prep"><span class="n">2</span> Prep</li>
+<li data-stage="speech"><span class="n">3</span> Speak</li>
+<li data-stage="ballot"><span class="n">4</span> Score</li>
+</ol>
+</nav>
+
+<div id="screen-setup" data-screen="setup" hidden>
+<div class="screen-head">
+<h1 id="setup-title" tabindex="-1">Draw your topics</h1>
+<p>Pick a format, then deal the cards face down.</p>
+</div>
+<div class="setup">
+<div>
+<fieldset class="formats" id="format-list">
+<legend>Format</legend>
+</fieldset>
+<div id="custom-numbers" class="custom-numbers" hidden>
+<div class="field"><label for="c-draw">Cards to draw</label><input id="c-draw" type="number" min="1" max="10" step="1" inputmode="numeric"></div>
+<div class="field"><label for="c-prep">Prep, minutes</label><input id="c-prep" type="number" min="1" max="60" step="1" inputmode="numeric"></div>
+<div class="field"><label for="c-speech">Speech, minutes</label><input id="c-speech" type="number" min="1" max="20" step="1" inputmode="numeric"></div>
+<div class="field"><label for="c-grace">Grace, seconds</label><input id="c-grace" type="number" min="0" max="120" step="5" inputmode="numeric"></div>
+</div>
+<details class="rules" id="rules">
+<summary><span>Rules and sources for <span id="rules-name">this format</span></span></summary>
+<div id="rules-body"></div>
+</details>
+</div>
+<aside class="deckside" aria-labelledby="deck-title">
+<h2 id="deck-title" class="visually-hidden">The deck</h2>
+<div class="deck" id="deck" aria-hidden="true">
+<div class="deck-card"></div>
+<div class="deck-card"></div>
+<div class="deck-card"><span>Prepdraw</span></div>
+</div>
+<p id="deck-count" class="deck-count muted"></p>
+<div class="field" id="draw-from-field">
+<label for="draw-from">Draw from</label>
+<select id="draw-from"></select>
+</div>
+<div id="deck-empty" class="empty" hidden>
+<p>Your topic bank is empty. Add the 40 starter questions to practice now, or paste your own lists under Topics.</p>
+<div class="actions">
+<button type="button" class="btn btn-primary" id="empty-starter">Add the starter questions</button>
+<a class="btn btn-quiet" href="#topics">Go to Topics</a>
+</div>
+</div>
+<p id="deal-problem" class="notice" data-tone="caution" role="status" hidden></p>
+<div class="actions">
+<button type="button" class="btn btn-primary btn-big" id="deal">Deal the cards <kbd>D</kbd></button>
+</div>
+</aside>
+</div>
+</div>
+
+<div id="screen-draw" data-screen="draw" hidden>
+<div class="screen-head">
+<h1 id="draw-title" tabindex="-1">Choose one topic</h1>
+<p id="draw-format"></p>
+</div>
+<div class="table" id="table"></div>
+<div class="choose-bar">
+<p class="decision" id="decision"></p>
+<div class="actions">
+<p class="hint" id="choose-hint"></p>
+<button type="button" class="btn btn-quiet" id="redeal">Deal again <kbd>R</kbd></button>
+<button type="button" class="btn btn-quiet" id="change-format">Change format</button>
+</div>
+</div>
+<p id="redeal-problem" class="notice redeal-problem" data-tone="caution" role="status" hidden></p>
+</div>
+
+<div id="screen-prep" data-screen="prep" hidden>
+<div class="screen-head">
+<h1 id="prep-title" tabindex="-1">Prep</h1>
+<p id="prep-format"></p>
+</div>
+<div class="topic-card">
+<div class="card-meta"><span>Your topic</span><span id="prep-card-no"></span></div>
+<div class="card-rule"></div>
+<p class="card-text" id="prep-topic"></p>
+</div>
+<div class="prep">
+<div class="clock-block">
+<p class="clock-label" id="prep-clock-label">Prep time left</p>
+<p class="clock" id="prep-clock" role="timer" aria-labelledby="prep-clock-label">30:00</p>
+<div class="actions">
+<button type="button" class="btn" id="prep-pause">Pause <kbd>Space</kbd></button>
+<button type="button" class="btn btn-primary" id="prep-finish">Finish prep <kbd>S</kbd></button>
+<button type="button" class="btn btn-quiet" id="prep-abandon">Abandon round</button>
+</div>
+<p id="prep-over" class="notice" role="status" hidden>Prep is over. Stand up, then start your speech.</p>
+<ol class="cues" id="prep-cues" aria-label="Practice cues"></ol>
+<p class="practice-label" id="prep-cues-label"></p>
+</div>
+<section class="outline" aria-labelledby="outline-title">
+<h2 id="outline-title">Outline</h2>
+<div class="field">
+<label for="o-answer">Your answer</label>
+<input id="o-answer" type="text" maxlength="2000" autocomplete="off" placeholder="One sentence that answers the question">
+</div>
+<fieldset class="points">
+<legend>Three points</legend>
+<label class="visually-hidden" for="o-p1">Point 1</label>
+<input id="o-p1" type="text" maxlength="2000" autocomplete="off" placeholder="Point 1">
+<label class="visually-hidden" for="o-p2">Point 2</label>
+<input id="o-p2" type="text" maxlength="2000" autocomplete="off" placeholder="Point 2">
+<label class="visually-hidden" for="o-p3">Point 3</label>
+<input id="o-p3" type="text" maxlength="2000" autocomplete="off" placeholder="Point 3">
+</fieldset>
+<div class="field">
+<label for="o-sources">Sources, one per line</label>
+<textarea id="o-sources" maxlength="2000" rows="4" autocomplete="off"></textarea>
+<p class="hint"><span id="o-count" class="count">0 sources</span>. Kept on this device and cleared when the round ends.</p>
+</div>
+</section>
+</div>
+</div>
+
+<div id="screen-speech" data-screen="speech" hidden>
+<div class="screen-head">
+<h1 id="speech-title" tabindex="-1">Speak</h1>
+<p id="speech-format"></p>
+</div>
+<p class="speech-topic" id="speech-topic"></p>
+<div class="speech" id="speech-stage" data-standing="within">
+<div>
+<p class="clock-label" id="speech-clock-label">Speaking time left</p>
+<p class="stage-clock" id="speech-clock" role="timer" aria-labelledby="speech-clock-label">7:00</p>
+<p class="overtime" id="speech-overtime" hidden></p>
+<p class="standing" id="speech-standing"></p>
+</div>
+<div class="timecard" id="timecard" data-state="idle">
+<span class="timecard-big" id="timecard-big">7</span>
+<span class="timecard-small" id="timecard-small">minutes to go</span>
+<span class="practice-label" id="timecard-label"></span>
+</div>
+</div>
+<p class="rec-line" id="speech-rec" role="status" hidden></p>
+<div class="actions">
+<button type="button" class="btn btn-primary btn-big" id="speech-start">Start speaking <kbd>Space</kbd></button>
+<button type="button" class="btn btn-primary btn-big" id="speech-stop" hidden>Stop <kbd>Space</kbd></button>
+<button type="button" class="btn" id="speech-full">Full screen <kbd>F</kbd></button>
+<button type="button" class="btn btn-quiet" id="speech-abandon">Abandon round</button>
+</div>
+</div>
+
+<div id="screen-ballot" data-screen="ballot" hidden>
+<div class="screen-head">
+<h1 id="ballot-title" tabindex="-1">Score your speech</h1>
+<p id="ballot-format"></p>
+</div>
+<div class="ballot">
+<dl class="summary" id="ballot-summary"></dl>
+<p class="hint" id="scale-note"></p>
+<div id="ballot-groups" class="groups"></div>
+<section class="recording" id="ballot-rec" aria-labelledby="ballot-rec-title" hidden>
+<h2 id="ballot-rec-title">Your recording</h2>
+<p id="ballot-rec-state" class="hint" role="status"></p>
+<audio id="ballot-audio" controls preload="metadata" hidden></audio>
+<div class="actions">
+<button type="button" class="btn" id="ballot-rec-download">Download the recording</button>
+<button type="button" class="btn btn-quiet" id="ballot-rec-delete">Delete the recording</button>
+</div>
+</section>
+<div class="field">
+<label for="b-notes">Notes for next time</label>
+<textarea id="b-notes" maxlength="5000" rows="4" placeholder="What to keep, what to fix"></textarea>
+</div>
+<p id="ballot-problem" class="notice" data-tone="error" role="alert" hidden></p>
+<div class="actions">
+<button type="button" class="btn btn-primary btn-big" id="ballot-save">Save round</button>
+<button type="button" class="btn btn-quiet" id="ballot-discard">Discard round</button>
+</div>
+</div>
+</div>
+</section>
+
+<section id="view-topics" data-view="topics" aria-labelledby="topics-title" hidden>
+<div class="screen-head">
+<h1 id="topics-title" tabindex="-1">Topic bank</h1>
+<p id="topics-count"></p>
+</div>
+<div class="twocol">
+<div class="panel">
+<h2>Add topics</h2>
+<div class="field">
+<label for="t-paste">Paste a list, one topic per line</label>
+<textarea id="t-paste" rows="7" maxlength="200000"></textarea>
+</div>
+<div class="field">
+<label for="t-tags">Tags for this list</label>
+<input id="t-tags" type="text" maxlength="300" autocomplete="off" placeholder="persuasive, domestic">
+<p class="hint">Separate tags with commas. A draw can use only the topics with one tag.</p>
+</div>
+<div class="actions">
+<button type="button" class="btn btn-primary" id="t-add">Add these topics</button>
+</div>
+<div class="field">
+<label for="t-file">Or open a .txt file</label>
+<input id="t-file" type="file" accept=".txt,text/plain">
+</div>
+<p id="t-result" class="notice" role="status" hidden></p>
+<div class="field">
+<h2>Starter questions</h2>
+<p class="hint">40 practice questions written for Prepdraw, not official. Written 26 October 2026; check that the background of a question still holds before you rely on it.</p>
+<div class="actions"><button type="button" class="btn" id="t-starter">Add the starter questions</button></div>
+</div>
+<div class="field">
+<h2>Fresh questions</h2>
+<p class="hint">These pages publish practice questions. Prepdraw links to them and copies nothing.</p>
+<ul class="sources-list" id="t-sources"></ul>
+</div>
+</div>
+<div>
+<div class="list-head">
+<h2>Your topics</h2>
+<div class="field">
+<label class="visually-hidden" for="t-filter">Show topics with tag</label>
+<select id="t-filter"></select>
+</div>
+</div>
+<ul class="topic-list" id="t-list"></ul>
+<div id="t-empty" class="empty" hidden><p>No topics yet. Paste a list, open a file, or add the starter questions.</p></div>
+</div>
+</div>
+</section>
+
+<section id="view-log" data-view="log" aria-labelledby="log-title" hidden>
+<div class="screen-head">
+<h1 id="log-title" tabindex="-1">Your rounds</h1>
+<p id="log-count"></p>
+</div>
+<div id="log-trend" class="trend" hidden></div>
+<div id="log-empty" class="empty" hidden>
+<p>No rounds yet. A round you score is kept here, on this device only.</p>
+<div class="actions"><a class="btn btn-primary" href="#round">Start a round</a></div>
+</div>
+<section class="recording" id="log-player" aria-labelledby="log-player-title" hidden>
+<h2 id="log-player-title" tabindex="-1">Recording</h2>
+<p id="log-player-what" class="hint"></p>
+<audio id="log-audio" controls preload="metadata"></audio>
+<div class="actions">
+<button type="button" class="btn" id="log-rec-download">Download</button>
+<button type="button" class="btn btn-quiet" id="log-rec-delete">Delete the recording</button>
+<button type="button" class="btn btn-quiet" id="log-player-close">Close</button>
+</div>
+</section>
+<table class="log-table" id="log-table" hidden>
+<caption id="log-caption">Every round you saved, newest first</caption>
+<thead>
+<tr><th scope="col">Date</th><th scope="col">Format</th><th scope="col">Topic</th><th scope="col">Prep</th><th scope="col">Speech</th><th scope="col">Score</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+</thead>
+<tbody id="log-rows"></tbody>
+</table>
+<div class="settings log-tools">
+<section aria-labelledby="keep-title" id="keep">
+<h2 id="keep-title">Keep a copy</h2>
+<p class="hint" id="keep-state" data-state="may-clear">Your browser may clear the log, your topics and every recording on its own, all at once, when the device runs short of space or Prepdraw has not been opened for a while. Opening Prepdraw often, or installing it as an app, makes that less likely, and a downloaded copy keeps it safe.</p>
+<p class="hint">Download the log as a file. JSON keeps every detail, to keep or to move; CSV opens in a spreadsheet. Recordings are not in these files; download each one from its round.</p>
+<div class="actions">
+<button type="button" class="btn" id="export-json">Download JSON</button>
+<button type="button" class="btn" id="export-csv">Download CSV</button>
+</div>
+<p id="export-result" class="notice" role="status" hidden></p>
+</section>
+<section aria-labelledby="wipe-title">
+<h2 id="wipe-title">Delete all</h2>
+<p class="hint">Removes everything Prepdraw keeps in this browser: the log, recordings, your topic bank, settings, the round in progress and the offline copy. It cannot be undone, so download a copy first.</p>
+<div class="actions"><button type="button" class="btn" id="wipe">Delete all</button></div>
+<div id="wipe-confirm" class="notice" data-tone="caution" hidden>
+<p id="wipe-what"></p>
+<div class="actions">
+<button type="button" class="btn btn-primary" id="wipe-yes">Yes, delete everything</button>
+<button type="button" class="btn" id="wipe-no">Keep everything</button>
+</div>
+</div>
+<p id="wipe-result" class="notice" role="status" hidden></p>
+</section>
+</div>
+</section>
+
+<section id="view-settings" data-view="settings" aria-labelledby="settings-title" hidden>
+<div class="screen-head">
+<h1 id="settings-title" tabindex="-1">Settings</h1>
+<p id="settings-saved" role="status"></p>
+</div>
+<div class="settings">
+<section aria-labelledby="s-look">
+<h2 id="s-look">Look</h2>
+<fieldset>
+<legend>Theme</legend>
+<div class="inline">
+<label class="check"><input type="radio" name="theme" value="system"> Same as this device</label>
+<label class="check"><input type="radio" name="theme" value="light"> Light</label>
+<label class="check"><input type="radio" name="theme" value="dark"> Dark</label>
+</div>
+</fieldset>
+<label class="check"><input type="checkbox" id="s-motion"> Reduce motion in the draw</label>
+</section>
+<section aria-labelledby="s-cues">
+<h2 id="s-cues">Cues</h2>
+<label class="check"><input type="checkbox" id="s-sound"> Play a soft tone at each cue and time signal</label>
+<label class="check"><input type="checkbox" id="s-decision"> Show a decision cue while choosing a topic</label>
+<div class="field">
+<label for="s-decision-seconds">Decision cue, seconds</label>
+<input id="s-decision-seconds" type="number" min="10" max="300" step="5" inputmode="numeric">
+<p class="hint" id="s-decision-hint"></p>
+</div>
+</section>
+<section aria-labelledby="s-rec">
+<h2 id="s-rec">Recording</h2>
+<label class="check"><input type="checkbox" id="s-record"> Record my speech, audio only</label>
+<p class="hint" id="s-record-hint">Off unless you turn it on. Prepdraw asks for the microphone when you turn this on, never before. Each recording stays on this device, with its round; play, download or delete it from the ballot or the Log.</p>
+<p id="s-record-problem" class="notice" data-tone="caution" role="status" hidden></p>
+</section>
+<section aria-labelledby="s-prep">
+<h2 id="s-prep">Prep milestones</h2>
+<p class="hint" id="s-prep-hint"></p>
+<div id="s-prep-cues"></div>
+<p id="s-prep-problem" class="notice" data-tone="caution" role="status" hidden></p>
+<div class="actions"><button type="button" class="btn" id="s-prep-reset">Put back the default milestones</button></div>
+</section>
+<section aria-labelledby="s-offline">
+<h2 id="s-offline">Offline</h2>
+<p id="s-offline-state" role="status">Checking whether Prepdraw is saved for offline use.</p>
+<p class="hint">Open the practice room once with a connection and it keeps its own files in this browser. Your rounds, topics and recordings stay in this browser either way.</p>
+</section>
+</div>
+</section>
+</main>
+
+<footer class="foot">
+<p id="notice">Prepdraw is an independent practice tool, not affiliated with or endorsed by UIL, the NSDA or TFA.</p>
+<ul>
+<li><a href="../">About Prepdraw</a></li>
+<li><a href="../privacy/">What Prepdraw stores</a></li>
+</ul>
+</footer>
+
+<div id="announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+<div id="toast" class="toast" role="status" hidden>
+<span id="toast-text"></span>
+<button type="button" class="btn btn-quiet" id="toast-undo">Undo</button>
+</div>
+</body>
+</html>

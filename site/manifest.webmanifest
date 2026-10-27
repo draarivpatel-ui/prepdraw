@@ -1,0 +1,15 @@
+{
+  "name": "Prepdraw",
+  "short_name": "Prepdraw",
+  "description": "A practice room for extemp speakers: draw, prep, speak and score one round. Nothing leaves your device.",
+  "lang": "en",
+  "id": "app/",
+  "start_url": "app/",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f2efe6",
+  "theme_color": "#1d2430",
+  "icons": [
+    { "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
