@@ -61,15 +61,25 @@ test('no tracked file holds a word the reviewer marked private', { skip: skip ||
 
 // The owner's GitHub account name is built from a person's name, so no tracked file may spell out an account: a
 // deploy command points to APP-PLAN section 15 instead (M2 review round 1, B1). The two font projects' own source
-// addresses are quoted from their licence lines and are the only github.com accounts allowed.
-test('no tracked file names a GitHub account, in a gh command or an address (personal data)', { skip }, () => {
+// addresses are quoted from their licence lines. SECURITY.md may carry only this repository's own advisory link.
+test('no tracked file names a GitHub account outside the required security advisory link', { skip }, () => {
   const allowed = new Set(['github.com/duartp/gloock', 'github.com/jpt/barlow']);
+  let ownRepo = null;
+  try {
+    const remote = execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
+    const match = remote.match(/github\.com[:\/]([\w.-]+)\/([\w.-]+?)(?:\.git)?$/);
+    if (match) ownRepo = `github.com/${match[1]}/${match[2]}`.toLowerCase();
+  } catch {}
   const problems = [];
   for (const { f, s } of texts()) {
     s.split('\n').forEach((line, i) => {
       if (/\bgh\s+repo\s+(create|clone|fork|view)\s+[\w.-]+\//.test(line)) problems.push(`${f}:${i + 1} gh command with an account`);
       if (/\b[\w-]+\.github\.io\b/i.test(line)) problems.push(`${f}:${i + 1} github.io address`);
-      for (const m of line.matchAll(/github\.com\/[\w.-]+\/[\w.-]+/gi)) if (!allowed.has(m[0].toLowerCase())) problems.push(`${f}:${i + 1} ${m[0].split('/')[0]} account`);
+      const ownAdvisory = f === 'SECURITY.md' && ownRepo && line.toLowerCase().includes(`https://${ownRepo}/security/advisories/new`);
+      for (const m of line.matchAll(/github\.com\/[\w.-]+\/[\w.-]+/gi)) {
+        if (ownAdvisory && m[0].toLowerCase() === ownRepo) continue;
+        if (!allowed.has(m[0].toLowerCase())) problems.push(`${f}:${i + 1} ${m[0].split('/')[0]} account`);
+      }
     });
   }
   assert.deepEqual(problems, []);

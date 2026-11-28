@@ -133,7 +133,15 @@ export async function launchChrome({ width = 1280, height = 900, extraArgs = [],
       if (!exited) proc.kill('SIGKILL');
       for (let i = 0; i < 20 && !exited; i += 1) await sleep(100);
     }
-    await rm(profile, { recursive: true, force: true });
+    for (let i = 0; ; i += 1) {
+      try {
+        await rm(profile, { recursive: true, force: true });
+        break;
+      } catch (error) {
+        if (!['ENOTEMPTY', 'EBUSY', 'EPERM'].includes(error && error.code) || i === 19) throw error;
+        await sleep(100);
+      }
+    }
   };
 
   try {
