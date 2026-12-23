@@ -1222,6 +1222,8 @@ function abandon(what) {
     // The recording of an abandoned or discarded round goes once its Undo has run out, unless Undo brought it back.
     setTimeout(async () => {
       if (app.round && app.round.id === kept.id) return;
+      // Another tab may still have this round open, or have saved it to the log.
+      if (app.store.current.ids().includes(kept.id) || (await app.store.rounds.get(kept.id).catch(() => null))) return;
       await app.recSaving;
       await removeRecording(kept.id);
     }, 8500);

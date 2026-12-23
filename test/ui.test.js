@@ -967,3 +967,32 @@ test('two tabs: a round waiting in this tab is still saved when another tab open
     await chrome.close();
   }
 });
+
+test('two tabs: starting or abandoning in another tab does not delete the recording of a round that is still open here', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  const recordings = `(async () => { const S = await import(new URL('../js/engine/store.js', location.href).href); const s = await S.openStore({ storage: localStorage, indexedDB }); const ids = (await s.recordings.list()).map((r) => r.id); s.close(); return ids; })()`;
+  try {
+    await toSpeech(page);
+    const roundId = await page.evaluate(`(async () => {
+      const S = await import(new URL('../js/engine/store.js', location.href).href);
+      const s = await S.openStore({ storage: localStorage, indexedDB });
+      const roundId = JSON.parse(localStorage.getItem('prepdraw:v1:current')).id;
+      await s.recordings.put({ id: 'rec-' + roundId, roundId, blob: new Blob(['made up'], { type: 'audio/webm' }), mime: 'audio/webm', durationMs: 1000 });
+      s.close();
+      return roundId;
+    })()`);
+    // A second tab lets this round go and deals its own; a third tab then starts up and tidies the recordings.
+    const second = await openSecondTab(chrome);
+    await click(second, '#speech-abandon');
+    await wait(second, `!document.getElementById('screen-setup').hidden`);
+    await page.evaluate(`document.getElementById('speech-start').click()`);
+    await click(second, '#deal');
+    await wait(second, `document.querySelectorAll('.card:not(:disabled)').length > 0`);
+    await openSecondTab(chrome);
+    assert.deepEqual(await page.evaluate(recordings), [`rec-${roundId}`], 'after the third tab started');
+    await new Promise((ok) => setTimeout(ok, 9500));
+    assert.deepEqual(await page.evaluate(recordings), [`rec-${roundId}`], 'after the Undo time of the second tab ran out');
+  } finally {
+    await chrome.close();
+  }
+});
