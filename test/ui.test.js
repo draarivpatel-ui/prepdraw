@@ -16,7 +16,7 @@ import { build } from '../tools/build.js';
 import { startServer } from '../tools/serve.js';
 import { browserSkip, launchChrome, watchPage } from '../tools/e2e/chrome.js';
 import { A11Y_CHECK } from '../tools/e2e/a11y.js';
-import { click, goto, pageErrors, press, reload, shiftRound, trapErrors, wait } from '../tools/e2e/app.js';
+import { click, goto, mouseClick, pageErrors, press, reload, shiftRound, trapErrors, wait } from '../tools/e2e/app.js';
 import { FILE_NOTICES } from '../src/engine/bank.js';
 import { REPO_ROOT } from './helpers/formats.js';
 import { scratchDir } from './helpers/scratch.js';
@@ -784,6 +784,52 @@ test('Undo after an abandon, with a new deal in between, brings the round back a
     assert.equal(await text(page, 'decision'), decision, 'the newer deal\'s cue stopped counting');
     assert.equal(await page.evaluate(`document.getElementById('screen-prep').hidden`), false);
     assert.match(await text(page, 'prep-clock'), /^29:4\d$/, 'the restored prep clock runs');
+    assert.deepEqual(await pageErrors(page), []);
+  } finally {
+    await chrome.close();
+  }
+});
+
+/** Deals, chooses the first card and ends prep, so the Speak screen waits for Start speaking. */
+async function toSpeech(page) {
+  if (await page.evaluate(`!document.getElementById('deck-empty').hidden`)) await click(page, '#empty-starter');
+  await wait(page, `!document.getElementById('deal').disabled`);
+  await click(page, '#deal');
+  await wait(page, `document.querySelectorAll('.card:not(:disabled)').length > 0`);
+  await click(page, '.card[data-index="0"]');
+  await wait(page, `!document.getElementById('screen-prep').hidden`);
+  await click(page, '#prep-finish');
+  await wait(page, `!document.getElementById('screen-speech').hidden`);
+}
+
+test('Space starts and stops the speech after a mouse click on Full screen; from the keyboard Full screen stays a button', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  const showing = (id) => `!document.getElementById('${id}').hidden`;
+  try {
+    // The Start and Stop buttons both say Space. A mouse click on Full screen must not take the key from them.
+    await toSpeech(page);
+    await mouseClick(page, '#speech-full');
+    await wait(page, '!!document.fullscreenElement');
+    await press(page, ' ');
+    await wait(page, showing('speech-stop'), 3000);
+    await mouseClick(page, '#speech-full');
+    await wait(page, '!document.fullscreenElement');
+    assert.equal(await active(page), 'speech-stop');
+    await press(page, ' ');
+    await wait(page, showing('screen-ballot'), 3000);
+
+    // Reached with Tab, Full screen is an ordinary button: pressing it twice goes in and out, and the speech runs on.
+    await click(page, '#ballot-discard');
+    await wait(page, showing('screen-setup'));
+    await toSpeech(page);
+    await click(page, '#speech-start');
+    await tabTo(page, 'speech-full');
+    await press(page, 'Enter');
+    await wait(page, '!!document.fullscreenElement');
+    assert.equal(await active(page), 'speech-full');
+    await press(page, 'Enter');
+    await wait(page, '!document.fullscreenElement');
+    assert.equal(await page.evaluate(showing('speech-stop')), true, 'the speech is still running');
     assert.deepEqual(await pageErrors(page), []);
   } finally {
     await chrome.close();

@@ -1828,7 +1828,12 @@ function wire() {
   bindOutline();
   byId('speech-start').addEventListener('click', startSpeaking);
   byId('speech-stop').addEventListener('click', stopSpeaking);
-  byId('speech-full').addEventListener('click', toggleFullscreen);
+  byId('speech-full').addEventListener('click', (e) => {
+    toggleFullscreen();
+    // A mouse click leaves the focus here, and Space would then press this button again. Give the key back to Start or
+    // Stop, which say Space. A click made with the keyboard (detail 0) keeps its focus.
+    if (e.detail > 0) byId(app.round && app.round.speech.status === 'running' ? 'speech-stop' : 'speech-start').focus();
+  });
   byId('speech-abandon').addEventListener('click', () => abandon('abandon'));
   byId('b-notes').addEventListener('input', () => {
     if (phase() !== 'ballot') return;
