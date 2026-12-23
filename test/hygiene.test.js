@@ -147,6 +147,15 @@ test('no small all-caps label sits above a heading, and no emoji is used as an i
   assert.deepEqual(problems, []);
 });
 
+test('the commands in the README can be pasted as they are', () => {
+  // zsh, the shell of a Mac's Terminal, does not take "#" as a comment when a person types or pastes. The words after
+  // it become arguments, and one with a parenthesis stops the command with an error.
+  const readme = readFileSync(join(REPO_ROOT, 'README.md'), 'utf8');
+  const commands = [...readme.matchAll(/^```sh\r?\n([\s\S]*?)^```/gm)].flatMap((m) => m[1].split(/\r?\n/)).filter(Boolean);
+  assert.ok(commands.length >= 2, 'the README has commands');
+  assert.deepEqual(commands.filter((line) => /(^|\s)#/.test(line)), []);
+});
+
 test('the repository carries the documents a reader needs: README, PRIVACY, LICENSE (MIT), MORNING', { skip }, () => {
   for (const f of ['README.md', 'PRIVACY.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'docs/MORNING.md', 'docs/STATUS.md']) assert.ok(/** @type {string[]} */ (files).includes(f), `${f} is tracked`);
   const readme = readFileSync(join(REPO_ROOT, 'README.md'), 'utf8');

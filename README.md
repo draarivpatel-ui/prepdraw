@@ -45,9 +45,12 @@ outside fonts and no outside scripts. [PRIVACY.md](PRIVACY.md) has the details.
 You need Node.js 22 or newer. There is nothing to install: the app and its tools use only browser and Node built-ins.
 
 ```sh
-node tools/build.js      # builds dist/ from site/ and src/, and refuses anything the policy would block
-node tools/serve.js      # serves dist/ at http://127.0.0.1:8790/ (the practice room is at /app/)
+node tools/build.js
+node tools/serve.js
 ```
+
+The first builds `dist/` from `site/` and `src/`, and refuses anything the policy would block. The second serves `dist/` at
+http://127.0.0.1:8790/ (the practice room is at `/app/`) until you press Ctrl+C.
 
 `tools/serve.js` listens on 127.0.0.1 only and sends every file with the headers from `site/_headers`, so the page
 runs under its real Content-Security-Policy.
@@ -55,11 +58,14 @@ runs under its real Content-Security-Policy.
 Checks:
 
 ```sh
-node --test --test-concurrency=2 "test/**/*.test.js"   # every test; the browser tests need Google Chrome
-node tools/check-no-network.js                          # reads the source for any network call
-node tools/e2e/real-clock.js                            # a 60-second timer in headless Chrome, within 100 ms
-node tools/ui-dev/shoot.js                              # screenshots of every step in docs/screenshots/
+node --test --test-concurrency=2 "test/**/*.test.js"
+node tools/check-no-network.js
+node tools/e2e/real-clock.js
+node tools/ui-dev/shoot.js
 ```
+
+In order, they run every test (the browser tests need Google Chrome), read the source for any network call, run a
+60-second timer in headless Chrome that must end within 100 ms, and save screenshots of every step in `docs/screenshots/`.
 
 The browser tests look for Chrome at its usual place on a Mac and for `google-chrome` or `chromium` on Linux. If yours is
 somewhere else, set `PREPDRAW_CHROME` to its path. Without Chrome they are skipped.
