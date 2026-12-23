@@ -6,9 +6,9 @@
 import formats from '../engine/formats-data.js';
 import { cuesFrom, takeCues, view } from '../engine/clock.js';
 import { customPreset, getPreset, listPresets, ruleInfo } from '../engine/formats.js';
-import { BankError, drawTopics, mergeTopics, normalizeTags, parseTopics, readTopicFile, removeTopic, topicId } from '../engine/bank.js';
+import { BankError, drawTopics, mergeTopics, normalizeTags, parseTopics, readTopicFile, removeTopic, restoreTopic, topicId, topicKey } from '../engine/bank.js';
 import { newRoundId, roundAverage, setNotes, setScore, trend } from '../engine/ballot.js';
-import { MESSAGES, openStore } from '../engine/store.js';
+import { MESSAGES, PREFIX, openStore } from '../engine/store.js';
 import { exportFileName, toCSV, toJSON } from '../engine/export.js';
 import { STARTER, starterTags } from '../engine/starter.js';
 import { makeAnnouncer } from './announcer.js';
@@ -58,6 +58,7 @@ const DEFAULT_SETTINGS = Object.freeze({
 const app = {
   /** @type {any} */ store: null,
   /** @type {any} */ settings: { ...DEFAULT_SETTINGS },
+  /** @type {{seen: string | null, patch: any}} */ unsavedSettings: { seen: null, patch: {} },
   /** @type {any[]} */ bank: [],
   /** @type {any[]} */ rounds: [],
   /** @type {any} */ round: null,
@@ -91,9 +92,17 @@ function warn(message) {
 
 function saveSettings(patch) {
   app.settings = { ...app.settings, ...patch };
+  let seen = null;
+  // A change that failed to save goes along with the next one, unless another tab or Delete all changed what is stored.
+  const kept = () => (seen !== null && seen === app.unsavedSettings.seen ? app.unsavedSettings.patch : {});
   try {
-    app.store.settings.set(app.settings);
+    // Keep this tab's controls local, but preserve choices saved by other tabs.
+    const stored = app.store.settings.get();
+    seen = JSON.stringify(stored);
+    app.store.settings.set({ ...normalizeSettings(stored), ...kept(), ...patch });
+    app.unsavedSettings = { seen: null, patch: {} };
   } catch (e) {
+    app.unsavedSettings = { seen, patch: { ...kept(), ...patch } };
     warn(e && e.message ? e.message : MESSAGES.unavailable);
   }
 }
@@ -166,7 +175,7 @@ function cueTone(kind) {
   if (app.settings.sound) sound.tone(kind);
 }
 
-function toast(text, undo = null) {
+function toast(text, undo = null, ms = undo ? 8000 : 4000) {
   const t = byId('toast');
   byId('toast-text').textContent = text;
   byId('toast-undo').hidden = !undo;
@@ -176,7 +185,7 @@ function toast(text, undo = null) {
   app.toastTimer = setTimeout(() => {
     t.hidden = true;
     app.undo = null;
-  }, undo ? 8000 : 4000);
+  }, ms);
 }
 
 // Routing --------------------------------------------------------------------------------------------------------
@@ -272,8 +281,9 @@ function readCustom() {
   const num = (id) => Number(byId(id).value);
   const next = customPreset(formats, {
     draw: num('c-draw'),
-    prepSeconds: num('c-prep') * 60,
-    speechMaxSeconds: num('c-speech') * 60,
+    // Whole minutes, as the two fields show them.
+    prepSeconds: Math.round(num('c-prep')) * 60,
+    speechMaxSeconds: Math.round(num('c-speech')) * 60,
     graceSeconds: num('c-grace'),
   });
   saveSettings({ custom: { draw: next.draw, choose: 1, prepSeconds: next.prepSeconds, speechMaxSeconds: next.speechMaxSeconds, graceSeconds: next.graceSeconds } });
@@ -338,12 +348,9 @@ function renderRules(preset) {
 
 /** Topic ids drawn in the last ten rounds, so a new deal prefers topics not seen lately. */
 function recentIds() {
-  const ids = [];
-  for (const r of app.rounds.slice(0, 10)) {
-    ids.push(topicId(r.topic));
-    for (const d of r.drawn) ids.push(topicId(d));
-  }
-  return ids;
+  // The log keeps the words, and the bank says which id they have there (a topic whose id was taken has a number after it).
+  const recent = new Set(app.rounds.slice(0, 10).flatMap((r) => [r.topic, ...r.drawn]).map(topicKey));
+  return app.bank.filter((t) => recent.has(topicKey(t.text))).map((t) => t.id);
 }
 
 function tagCounts() {
@@ -356,7 +363,8 @@ function tagCounts() {
 function drawTags(preset) {
   const pick = app.settings.drawFrom;
   if (pick === 'all') return [];
-  if (pick && pick !== 'auto') return app.bank.some((t) => t.tags.includes(pick)) ? [pick] : [];
+  // A picked tag that no topic has any more counts as "auto", which is what the list then shows.
+  if (pick && pick !== 'auto' && app.bank.some((t) => t.tags.includes(pick))) return [pick];
   const natural = PRESET_TAG[preset.id];
   if (!natural) return [];
   const n = app.bank.filter((t) => t.tags.includes(natural)).length;
@@ -743,8 +751,9 @@ function renderTimecard(r) {
   byId('timecard-label').textContent = formats.practice.speechSignals.label;
   if (!last) {
     card.dataset.state = 'idle';
-    big.textContent = String(Math.round(r.preset.speechMaxSeconds / 60));
-    small.textContent = 'minutes to go';
+    const minutes = Math.round(r.preset.speechMaxSeconds / 60);
+    big.textContent = String(minutes);
+    small.textContent = minutes === 1 ? 'minute to go' : 'minutes to go';
     return;
   }
   const left = Math.round((r.speech.durationMs - last.atMs) / 1000);
@@ -894,11 +903,19 @@ function renderRecLine() {
 async function beginRecording() {
   const r = app.round;
   if (!app.settings.record || recordingBlocked() || !r || r.phase !== 'speech' || typeof r.id !== 'string') return;
-  const roundId = r.id;
-  const id = recordingKey(roundId);
+  let roundId = r.id;
   const startedAt = now();
   const mine = () => !!app.round && app.round.id === roundId && app.round.phase === 'speech' && app.round.speech.status === 'running';
   setRecording('starting');
+  // A recording is kept under its round's id. When another tab has this round too, or has saved it, this speech gets an
+  // id of its own, so neither recording replaces the other.
+  if (app.store.current.shared(roundId) || (await app.store.rounds.get(roundId).catch(() => null))) {
+    if (!mine()) return;
+    roundId = newRoundId();
+    app.round = { ...app.round, id: roundId };
+    saveRound();
+  }
+  const id = recordingKey(roundId);
   /** @type {{blob: Blob, partial: boolean} | null} */
   let latest = null;
   /** @type {Promise<void> | null} */
@@ -913,7 +930,10 @@ async function beginRecording() {
           const job = latest;
           latest = null;
           try {
-            await app.store.recordings.put({ id, roundId, blob: job.blob, mime: job.blob.type || 'audio/webm', durationMs: Math.max(0, Math.round(now() - startedAt)), partial: job.partial });
+            // Saved as one piece of bytes. Chrome on Linux (159) can crash as a whole when a Blob made of earlier Blobs,
+            // which is what a running recording is, goes into the database.
+            const blob = new Blob([await job.blob.arrayBuffer()], { type: job.blob.type });
+            await app.store.recordings.put({ id, roundId, blob, mime: job.blob.type || 'audio/webm', durationMs: Math.max(0, Math.round(now() - startedAt)), partial: job.partial });
             app.recordingIds.add(roundId);
           } catch (e) {
             if (full) continue;
@@ -999,6 +1019,19 @@ async function getRecording(roundId) {
     return await app.store.recordings.get(recordingKey(roundId));
   } catch {
     return null;
+  }
+}
+
+/** Gives a round saved under a new id the recording it had, and leaves the first where it is. */
+async function copyRecording(round, newId) {
+  if (!round.recording || round.recording === 'off') return;
+  const rec = await getRecording(round.id);
+  if (!rec) return;
+  try {
+    await app.store.recordings.put({ ...rec, id: recordingKey(newId), roundId: newId });
+    app.recordingIds.add(newId);
+  } catch {
+    warn('Your round is saved, but its recording could not be copied to it. The recording is still in the Log, with the copy another tab saved.');
   }
 }
 
@@ -1105,14 +1138,22 @@ function closeLogPlayer() {
   app.playing = null;
 }
 
-/** Recordings whose round is neither in the log nor in progress (a tab closed inside an Undo window) are removed. */
+/**
+ * Recordings whose round is neither in the log nor in progress (a tab closed inside an Undo window) are removed. Other
+ * tabs go on meanwhile, so the order matters: a round is in progress before it has a recording, and in the log before
+ * it stops being in progress. Read the recordings, then the rounds in progress, then the log, and none is missed.
+ */
 async function sweepRecordings() {
   if (!app.store.recordings || !app.roundsLoaded) return;
   try {
-    const keep = new Set(app.rounds.map((r) => r.id));
-    if (app.round && app.round.id) keep.add(app.round.id);
     const all = await app.store.recordings.list();
-    for (const rec of all) if (!keep.has(rec.roundId)) await app.store.recordings.remove(rec.id);
+    const keep = new Set([...app.rounds.map((r) => r.id), ...app.store.current.ids()]);
+    if (app.round && app.round.id) keep.add(app.round.id);
+    for (const { id, roundId } of all) {
+      if (keep.has(roundId)) continue;
+      if (await app.store.rounds.get(roundId)) keep.add(roundId);
+      else await app.store.recordings.remove(id);
+    }
     app.recordingIds = new Set(all.filter((rec) => keep.has(rec.roundId)).map((rec) => rec.roundId));
   } catch {
     // Leave them; the next start tries again.
@@ -1187,6 +1228,35 @@ function renderBallot() {
   renderBallotRecording();
 }
 
+const sameRecord = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * The log's entries of this round: the same id, or the same deal when a copy's speech got an id of its own (D42).
+ * @param {any} saved a round in progress
+ */
+const loggedCopies = (saved) => app.rounds.filter((r) => r.id === saved.id || Date.parse(r.at) === Date.parse(saved.startedAt));
+
+/**
+ * True when the log has this round and the saved copy holds nothing typed, spoken or scored that the log does not. A
+ * round can be open in two tabs, so one of them may have more in it than the one that was saved.
+ * @param {any} saved a round in progress
+ */
+function finished(saved) {
+  const logged = loggedCopies(saved);
+  if (!logged.length) return false;
+  const copy = R.restoreRound(saved);
+  if (!copy) return true;
+  if (copy.phase !== 'ballot') {
+    const { answer, points, sources } = copy.outline;
+    return [answer, ...points, sources].every((s) => s.trim() === '') && (!copy.speech || copy.speech.status === 'idle');
+  }
+  try {
+    return logged.some((l) => sameRecord(l, R.toRecord(copy, { id: l.id, now: now() })));
+  } catch {
+    return false;
+  }
+}
+
 async function saveBallot() {
   if (phase() !== 'ballot' || app.busy) return;
   app.busy = true;
@@ -1194,14 +1264,19 @@ async function saveBallot() {
   try {
     await app.recSaving;
     const record = R.toRecord(app.round, { id: typeof app.round.id === 'string' ? app.round.id : newRoundId(), now: now() });
-    const saved = await app.store.rounds.add(record);
-    app.rounds = [saved, ...app.rounds.filter((x) => x.id !== saved.id)];
+    // Another tab may have saved this round with other notes or scores. That one stays, and this one goes beside it.
+    const there = await app.store.rounds.get(record.id);
+    const beside = !!there && !sameRecord(there, record);
+    const saved = await app.store.rounds.add(beside ? { ...record, id: newRoundId() } : record);
+    app.rounds = [saved, ...(beside ? [there] : []), ...app.rounds.filter((x) => x.id !== record.id)];
+    if (beside) await copyRecording(app.round, saved.id);
     app.round = null;
     saveRound();
     app.highlight = saved.id;
     location.hash = '#log';
     route();
     focusTitle('log-title');
+    if (beside) toast('Another tab had already saved this round, so the Log now has both copies.', null, 8000);
     askToKeep();
   } catch (e) {
     problem.textContent = e && e.message ? e.message : 'The round could not be saved. It is still here; press Save round again, or export the log and free some space on this device.';
@@ -1218,6 +1293,8 @@ function abandon(what) {
     // The recording of an abandoned or discarded round goes once its Undo has run out, unless Undo brought it back.
     setTimeout(async () => {
       if (app.round && app.round.id === kept.id) return;
+      // Another tab may still have this round open, or have saved it to the log.
+      if (app.store.current.ids().includes(kept.id) || (await app.store.rounds.get(kept.id).catch(() => null))) return;
       await app.recSaving;
       await removeRecording(kept.id);
     }, 8500);
@@ -1227,6 +1304,7 @@ function abandon(what) {
   app.decisionTicker = null;
   app.round = null;
   saveRound();
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
   renderRound();
   focusTitle('setup-title');
   toast(what === 'discard' ? 'Round discarded.' : 'Round abandoned.', async () => {
@@ -1247,9 +1325,15 @@ function abandon(what) {
 
 // Topics ----------------------------------------------------------------------------------------------------------
 
-async function saveBank(next) {
-  await app.store.topics.replace(next);
-  app.bank = next;
+/**
+ * Applies one change to the stored bank, so topics another tab added or removed since this one read them stay as that
+ * tab left them. The list keeps its order here; topics from another tab come last.
+ * @param {(bank: any[]) => any[]} change
+ */
+async function changeBank(change) {
+  const place = new Map(app.bank.map((t, i) => [t.id, i]));
+  const at = (t) => place.get(t.id) ?? place.size;
+  app.bank = await app.store.topics.update((stored) => change(stored.sort((a, b) => at(a) - at(b))));
 }
 
 function result(lines, tone = '') {
@@ -1277,9 +1361,9 @@ async function addParsed(parsed, emptyMessage, notice = null) {
     result(lines, 'caution');
     return false;
   }
-  const merged = mergeTopics(app.bank, parsed.topics);
+  let merged;
   try {
-    await saveBank(merged.bank);
+    await changeBank((bank) => (merged = mergeTopics(bank, parsed.topics)).bank);
   } catch (e) {
     result([e && e.message ? e.message : 'The topics could not be saved, so the bank is as it was. Try again, or free some space on this device.'], 'error');
     return false;
@@ -1332,9 +1416,9 @@ async function addFile() {
 
 async function addStarter() {
   const incoming = STARTER.topics.map((q) => ({ id: topicId(q.text), text: q.text, tags: starterTags(q) }));
-  const merged = mergeTopics(app.bank, incoming);
+  let merged;
   try {
-    await saveBank(merged.bank);
+    await changeBank((bank) => (merged = mergeTopics(bank, incoming)).bank);
   } catch (e) {
     const msg = e && e.message ? e.message : 'The starter questions could not be saved, so the bank is as it was. Try again, or free some space on this device.';
     if (app.view === 'topics') result([msg], 'error');
@@ -1373,17 +1457,32 @@ function renderTopics() {
       const remove = el('button', { type: 'button', className: 'btn btn-quiet', textContent: 'Remove' });
       remove.setAttribute('aria-label', `Remove topic: ${t.text}`);
       remove.addEventListener('click', async () => {
-        const before = app.bank;
+        const at = app.bank.findIndex((x) => x.id === t.id);
+        /** @type {any} */
+        let removed = null;
         try {
-          await saveBank(removeTopic(app.bank, t.id));
+          await changeBank((bank) => {
+            const without = removeTopic(bank, t.text);
+            removed = without.removed;
+            return without.bank;
+          });
         } catch (e) {
           result([e && e.message ? e.message : 'That topic could not be removed. Reload the page and try again.'], 'error');
           return;
         }
         renderTopics();
         byId('t-filter').focus();
+        if (!removed) {
+          toast('That topic was already gone.');
+          return;
+        }
         toast('Topic removed.', async () => {
-          await saveBank(before);
+          try {
+            await changeBank((bank) => restoreTopic(bank, removed, at));
+          } catch (e) {
+            result([e && e.message ? e.message : 'That topic could not be put back. Reload the page and add it again.'], 'error');
+            return;
+          }
           renderTopics();
         });
       });
@@ -1418,7 +1517,29 @@ function askToKeep() {
   app.store.keep.ask().then(renderKeep, () => {});
 }
 
-function renderLog() {
+let logRead = 0;
+/** What the rows of the Log show: the rounds, and which of them have a recording. */
+const logRows = () => app.rounds.map((r) => `${r.id} ${app.recordingIds.has(r.id)}`).join();
+
+/** Draws the Log at once, and again if another tab has saved or deleted rounds or recordings since. */
+async function renderLog() {
+  drawLog();
+  const drawn = logRows();
+  const read = ++logRead;
+  try {
+    const rounds = await app.store.rounds.list();
+    const recordings = app.store.recordings ? await app.store.recordings.list() : [];
+    if (read !== logRead) return;
+    app.rounds = rounds;
+    app.recordingIds = new Set(recordings.map((rec) => rec.roundId));
+  } catch (e) {
+    warn(e && e.message ? e.message : MESSAGES.unavailable);
+    return;
+  }
+  if (logRows() !== drawn) drawLog();
+}
+
+function drawLog() {
   const rounds = app.rounds;
   byId('log-count').textContent = rounds.length ? `${T.count(rounds.length, 'round')}, kept on this device.` : '';
   byId('log-empty').hidden = rounds.length > 0;
@@ -1581,6 +1702,7 @@ async function wipe() {
   app.recordingIds = new Set();
   app.highlight = '';
   app.settings = { ...DEFAULT_SETTINGS };
+  app.unsavedSettings = { seen: null, patch: {} };
   applyLook();
   byId('format-list').dataset.built = 'false';
   renderOffline(workerGone ? 'removed' : app.offline);
@@ -1753,10 +1875,20 @@ function bindSettings() {
 
 function onKey(e) {
   if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+  // A key held down repeats, and each step moves the focus to the next button. Only a new press counts, or one long
+  // press on Finish prep would also start the speech and stop it.
+  if (e.repeat && (e.key === ' ' || e.key === 'Enter') && e.target instanceof Element && e.target.closest('button')) {
+    e.preventDefault();
+    return;
+  }
   if (typingInto(e.target, e.key)) return;
   if (app.view !== 'round' || app.busy) return;
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   const p = phase();
+  if (e.repeat) {
+    if (k === ' ' && (p === 'prep' || p === 'speech')) e.preventDefault();
+    return;
+  }
   let handled = true;
   if (p === 'setup' && k === 'd' && !byId('deal').disabled) deal();
   else if (p === 'draw' && /^[1-9]$/.test(k) && Number(k) <= app.round.cards.length) choose(Number(k) - 1);
@@ -1806,6 +1938,11 @@ function wire() {
   window.addEventListener('focus', wake);
   window.addEventListener('pageshow', wake);
   document.addEventListener('resume', wake);
+  window.addEventListener('storage', (e) => {
+    // Another tab saved settings or deleted everything: its choice is the newer one.
+    if (e.key === null || e.key === `${PREFIX}settings`) app.unsavedSettings = { seen: null, patch: {} };
+    if (app.round && app.store.current.taken(e.key)) saveRound();
+  });
   byId('deal').addEventListener('click', () => deal());
   byId('empty-starter').addEventListener('click', () => addStarter());
   byId('draw-from').addEventListener('change', () => {
@@ -1828,7 +1965,12 @@ function wire() {
   bindOutline();
   byId('speech-start').addEventListener('click', startSpeaking);
   byId('speech-stop').addEventListener('click', stopSpeaking);
-  byId('speech-full').addEventListener('click', toggleFullscreen);
+  byId('speech-full').addEventListener('click', (e) => {
+    toggleFullscreen();
+    // A mouse click leaves the focus here, and Space would then press this button again. Give the key back to Start or
+    // Stop, which say Space. A click made with the keyboard (detail 0) keeps its focus.
+    if (e.detail > 0) byId(app.round && app.round.speech.status === 'running' ? 'speech-stop' : 'speech-start').focus();
+  });
   byId('speech-abandon').addEventListener('click', () => abandon('abandon'));
   byId('b-notes').addEventListener('input', () => {
     if (phase() !== 'ballot') return;
@@ -1892,12 +2034,18 @@ function wire() {
 
 async function boot() {
   let storage = null;
+  let session = null;
   let idb = null;
   let cacheStorage = null;
   try {
     storage = window.localStorage;
   } catch {
     storage = null;
+  }
+  try {
+    session = window.sessionStorage;
+  } catch {
+    session = null;
   }
   try {
     idb = window.indexedDB || null;
@@ -1915,7 +2063,13 @@ async function boot() {
   } catch {
     storageManager = null;
   }
-  app.store = await openStore({ storage, indexedDB: idb, caches: cacheStorage, storageManager });
+  let broadcast = null;
+  try {
+    broadcast = typeof window.BroadcastChannel === 'function' ? window.BroadcastChannel : null;
+  } catch {
+    broadcast = null;
+  }
+  app.store = await openStore({ storage, session, indexedDB: idb, caches: cacheStorage, storageManager, broadcast });
   app.settings = normalizeSettings(app.store.settings.get(DEFAULT_SETTINGS));
   applyLook();
   if (app.store.status.temporary) warn(MESSAGES.unavailable);
@@ -1927,7 +2081,7 @@ async function boot() {
   } catch (e) {
     warn(e && e.message ? e.message : MESSAGES.unavailable);
   }
-  app.round = R.restoreRound(app.store.current.get());
+  app.round = R.restoreRound(app.store.current.get(finished));
   // A recording cannot carry on across a reload; what it kept up to then stays with the round.
   if (app.round && (app.round.recording === 'on' || app.round.recording === 'starting')) app.round = { ...app.round, recording: 'interrupted' };
   await sweepRecordings();
@@ -1938,6 +2092,7 @@ async function boot() {
   app.store.keep.state().then(renderKeep);
   document.documentElement.dataset.ready = 'true';
   byId('loading').hidden = true;
+  if (app.round && loggedCopies(app.round).length) toast('This round is already in the Log, but this copy is different. Saving it keeps both.', null, 8000);
   renderOffline('checking');
   app.offlineSettled = keepOffline();
   renderOffline(await app.offlineSettled);

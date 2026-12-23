@@ -2,6 +2,8 @@
 //
 //   localStorage (small, synchronous, so it can be written while the page is closing)
 //     settings, and the round in progress (so a refresh in the middle of prep restores the round)
+//   sessionStorage (this tab only)
+//     which round in progress is this tab's, when there is more than one
 //   IndexedDB database "prepdraw" (larger, transactional)
 //     rounds       the log, one record per finished round
 //     topics       the topic bank
@@ -16,6 +18,7 @@
 // Both backends are injected, so the tests run this module in Node with fakes and in Chrome with the real thing.
 
 import { normalizeRound } from './ballot.js';
+import { mergeTopics, topicKey } from './bank.js';
 import { isTimer } from './clock.js';
 
 export const PREFIX = 'prepdraw:v1:';
@@ -40,8 +43,10 @@ export class StoreError extends Error {
 
 export const MESSAGES = Object.freeze({
   quota: 'This device is out of storage space for Prepdraw. Your saved rounds are safe. Export the log, then delete old recordings or rounds to make room.',
+  quotaNoDatabase: 'This browser has no storage space left for Prepdraw. Your saved rounds are safe. Export the log, then delete old rounds or topics to make room.',
+  quotaSmall: 'This browser has no storage space left for your settings and the round in progress, so a reload would lose your latest changes. Your saved rounds are safe. Keep this page open until the round you are on is saved.',
   unavailable: 'This browser is not letting Prepdraw save anything, so rounds will be lost when you close the page. Private windows often do this; open Prepdraw in a normal window to keep your log.',
-  mergeWaiting: 'Some rounds or topics saved while the browser\'s database was closed could not be moved into it yet. They are still kept, and Prepdraw tries again each time it opens. Free some space on this device if this stays.',
+  mergeWaiting: 'Some rounds or topics saved while the browser\'s database was closed could not be moved into it yet. They are still kept, and Prepdraw tries again each time it opens. If this stays, free some space on this device or remove topics you no longer need.',
 });
 
 /**
@@ -54,9 +59,9 @@ export function isQuotaError(e) {
   return e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014;
 }
 
-function wrap(e, what) {
+function wrap(e, what, full = MESSAGES.quota) {
   if (e instanceof StoreError) return e;
-  if (isQuotaError(e)) return new StoreError('quota', MESSAGES.quota, e);
+  if (isQuotaError(e)) return new StoreError('quota', full, e);
   return new StoreError('unavailable', `Prepdraw could not ${what}. ${MESSAGES.unavailable}`, e);
 }
 
@@ -91,6 +96,8 @@ export function kvStore(storage) {
 
   return {
     persistent: backend !== null,
+    /** What to say when this storage is full. It depends on what is kept here, which openStore knows. */
+    fullMessage: MESSAGES.quotaNoDatabase,
     /** @param {string} key @param {any} fallback */
     get(key, fallback = null) {
       let text;
@@ -122,7 +129,7 @@ export function kvStore(storage) {
         }
         backend.setItem(PREFIX + key, text);
       } catch (e) {
-        throw wrap(e, 'save that');
+        throw wrap(e, 'save that', this.fullMessage);
       }
     },
     /** @param {string} key */
@@ -137,18 +144,23 @@ export function kvStore(storage) {
         throw wrap(e, 'remove that');
       }
     },
+    /** Every Prepdraw key stored now, without the prefix. */
+    keys() {
+      if (!backend) return [...memory.keys()].map((k) => k.slice(PREFIX.length));
+      const mine = [];
+      for (let i = 0; i < backend.length; i += 1) {
+        const k = backend.key(i);
+        if (k !== null && k.startsWith(PREFIX)) mine.push(k.slice(PREFIX.length));
+      }
+      return mine;
+    },
     /** Removes every Prepdraw key (and nothing else). */
     clearAll() {
       if (!backend) {
         memory.clear();
         return;
       }
-      const mine = [];
-      for (let i = 0; i < backend.length; i += 1) {
-        const k = backend.key(i);
-        if (k !== null && k.startsWith(PREFIX)) mine.push(k);
-      }
-      for (const k of mine) backend.removeItem(k);
+      for (const k of this.keys()) backend.removeItem(PREFIX + k);
     },
     /** Keys that held damaged text the last time they were read. */
     get damaged() {
@@ -168,6 +180,7 @@ export function kvStore(storage) {
  * @property {() => Promise<any[]>} all
  * @property {() => Promise<void>} clear
  * @property {(records: any[]) => Promise<void>} replaceAll   all or nothing
+ * @property {(change: (records: any[]) => any[]) => Promise<any[]>} update   changes what is stored now, not a copy read earlier
  * @property {(records: any[]) => Promise<number>} [mergeMissing]   adds records whose id is new; all or nothing
  */
 
@@ -202,6 +215,11 @@ export function memoryTable() {
       records.forEach(checkRecord);
       rows.clear();
       for (const r of records) rows.set(r.id, structuredClone(r));
+    },
+    async update(change) {
+      const next = change([...rows.values()].map((r) => structuredClone(r)));
+      await this.replaceAll(next);
+      return next;
     },
     async mergeMissing(records) {
       records.forEach(checkRecord);
@@ -258,6 +276,13 @@ export function localTable(kv, name) {
       const rows = {};
       for (const r of records) rows[r.id] = r;
       kv.set(key, rows);
+    },
+    async update(change) {
+      // Nothing is awaited between the read and the write, so nothing else in this tab falls in between. Another tab
+      // still can: local storage has no transactions. Two changes at the very same moment can then lose one of them.
+      const next = change(Object.values(read()));
+      await this.replaceAll(next);
+      return next;
     },
   };
 }
@@ -380,6 +405,35 @@ export function idbTable(db, store) {
         for (const r of records) os.put(r);
       });
     },
+    async update(change) {
+      /** @type {any[]} */
+      let next = [];
+      /** @type {{error: unknown} | null} */
+      let thrown = null;
+      try {
+        // The browser runs write transactions on one store one after another, across tabs too, so `change` always
+        // sees what the last one left.
+        await inTransaction(db, store, 'readwrite', (os) => {
+          const all = os.getAll();
+          all.onsuccess = () => {
+            try {
+              next = change(all.result);
+              next.forEach(checkRecord);
+              os.clear();
+              for (const r of next) os.put(r);
+            } catch (error) {
+              thrown = { error };
+              os.transaction.abort();
+            }
+          };
+        });
+      } catch (e) {
+        if (!thrown) throw e;
+        const { error } = /** @type {{error: unknown}} */ (thrown);
+        throw isQuotaError(error) ? wrap(error, 'save that') : error;
+      }
+      return next;
+    },
     /** Adds the records whose id is not stored yet, in one transaction (all or nothing); resolves with how many. */
     async mergeMissing(records) {
       records.forEach(checkRecord);
@@ -450,19 +504,185 @@ export function keeper(manager) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// The round in progress
+
+/**
+ * The round in progress, saved on every change so a refresh can restore it. Each tab has its own, so two tabs never
+ * write over each other's: the first is kept under `current`, one dealt while that is taken under `current:` and a few
+ * random letters. Which of them is this tab's is noted in session storage, which a refresh keeps and no other tab sees.
+ * @param {ReturnType<typeof kvStore>} kv
+ * @param {ReturnType<typeof kvStore>} tab session storage
+ */
+function roundInProgress(kv, tab, channel = null) {
+  const heldByOthers = new Set();
+  const tabId = Math.random().toString(36).slice(2, 10);
+  const read = (slot) => {
+    const saved = kv.get(slot, null);
+    if (!saved || typeof saved !== 'object' || saved.v !== 1) return null;
+    if (saved.timer !== null && saved.timer !== undefined && !isTimer(saved.timer)) return null;
+    return saved;
+  };
+  const idOf = (round) => round.id ?? null;
+  const all = () =>
+    kv
+      .keys()
+      .filter((k) => k === 'current' || k.startsWith('current:'))
+      .map((slot) => ({ slot, round: read(slot) }))
+      .filter(({ round }) => round !== null);
+  /** This tab's slot, while it is empty or still holds this tab's round. */
+  const mine = () => {
+    const own = tab.get('round', null);
+    if (!own || typeof own.slot !== 'string') return null;
+    const there = read(own.slot);
+    return there && idOf(there) !== own.id ? null : { ...own, round: there };
+  };
+  const send = (msg) => {
+    try {
+      channel.postMessage({ ...msg, sender: tabId });
+    } catch {
+      // BroadcastChannel can refuse messages after close or in restricted contexts.
+    }
+  };
+  const onMessage = (event) => {
+    const msg = event && event.data;
+    if (!msg || typeof msg !== 'object' || msg.sender === tabId) return;
+    if (msg.type === 'who-holds') {
+      const own = mine();
+      if (own && own.round) send({ type: 'held', slot: own.slot });
+    } else if (msg.type === 'held' && typeof msg.slot === 'string') {
+      heldByOthers.add(msg.slot);
+    }
+  };
+  if (channel) channel.addEventListener('message', onMessage);
+  const note = (slot, round) => {
+    try {
+      tab.set('round', { slot, id: idOf(round) });
+    } catch {
+      // Without the note a refresh takes up the newest round instead of this one.
+    }
+  };
+  const write = (slot, round) => {
+    kv.set(slot, round);
+    note(slot, round);
+    // For a tab that is starting right now: it may have asked before this round was here.
+    if (channel) send({ type: 'held', slot });
+  };
+  /** Removes a saved round that is no longer wanted; if the browser refuses, it is only skipped. */
+  const drop = (slot) => {
+    try {
+      kv.remove(slot);
+    } catch {
+      // It is looked at again on the next start.
+    }
+    return false;
+  };
+  const newSlot = () => `current:${Math.random().toString(36).slice(2, 10)}`;
+  /** Asks the open tabs which saved rounds they hold, and gives them a moment to answer. A frozen tab does not. */
+  const probe = (waitMs) => {
+    if (!channel || mine() || all().length === 0) return Promise.resolve();
+    send({ type: 'who-holds' });
+    return new Promise((resolve) => setTimeout(resolve, waitMs));
+  };
+  const stop = () => {
+    if (!channel) return;
+    channel.removeEventListener('message', onMessage);
+    try {
+      channel.close();
+    } catch {
+      // Ignore errors closing an already closed channel.
+    }
+  };
+  return {
+    probe,
+    stop,
+    api: {
+      /**
+       * The round to go on with: this tab's own, or else the newest one saved, which moves to this tab.
+       * @param {(round: any) => boolean} [finished] true for a copy that holds nothing the log does not; it is removed
+       */
+      get(finished = () => false) {
+        const own = mine();
+        if (own && own.round && !finished(own.round)) return own.round;
+        const candidates = all()
+          .filter(({ slot, round }) => !finished(round) || drop(slot))
+          .sort((a, b) => (Date.parse(b.round.startedAt) || 0) - (Date.parse(a.round.startedAt) || 0));
+        for (const entry of candidates) {
+          try {
+            write(newSlot(), entry.round);
+          } catch {
+            // No room for a second copy; give this place up when another open tab already holds it.
+            if (heldByOthers.has(entry.slot)) continue;
+            note(entry.slot, entry.round);
+            return entry.round;
+          }
+          drop(entry.slot);
+          return entry.round;
+        }
+        return null;
+      },
+      /** @param {{v: 1, timer?: any} & Record<string, unknown>} round */
+      set(round) {
+        if (!round || typeof round !== 'object' || round.v !== 1) throw new StoreError('bad-input', 'A round in progress needs v: 1.');
+        const own = mine();
+        write(own ? own.slot : read('current') ? newSlot() : 'current', round);
+      },
+      /** Forgets this tab's round, and no other tab's. */
+      clear() {
+        const own = mine();
+        tab.remove('round');
+        if (own) kv.remove(own.slot);
+      },
+      /** The ids of every round in progress, in any tab. */
+      ids() {
+        return all().map(({ round }) => round.id);
+      },
+      /** True when another tab has a copy of this round too. @param {string} id */
+      shared(id) {
+        const own = tab.get('round', null);
+        return all().some(({ slot, round }) => round.id === id && !(own && own.slot === slot));
+      },
+      /**
+       * True when another tab has just moved this tab's round to itself (see `get`), so this tab should save its own
+       * again. `key` is the key a `storage` event names. After "Delete all" the round is nowhere, and this is false.
+       * @param {string | null} key
+       */
+      taken(key) {
+        const own = tab.get('round', null);
+        return !!own && key === PREFIX + own.slot && !kv.keys().includes(own.slot) && this.ids().includes(own.id);
+      },
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // The store the app uses
 
 /**
  * @param {object} [options]
  * @param {Storage | null} [options.storage]     localStorage, or null
+ * @param {Storage | null} [options.session]     sessionStorage, or null
  * @param {IDBFactory | null} [options.indexedDB]
  * @param {CacheStorage | null} [options.caches]  for "Delete all" (the service worker's caches)
  * @param {any} [options.storageManager]          navigator.storage, for asking the browser to keep the data (D41)
+ * @param {any} [options.broadcast]               BroadcastChannel constructor, so two tabs do not share one full slot
+ * @param {number} [options.broadcastWaitMs]      how long to wait for open tabs to claim saved rounds
  * @param {string} [options.dbName]
  * @param {number} [options.timeoutMs]
  */
-export async function openStore({ storage = null, indexedDB = null, caches = null, storageManager = null, dbName = DB_NAME, timeoutMs } = {}) {
+export async function openStore({ storage = null, session = null, indexedDB = null, caches = null, storageManager = null, broadcast = null, broadcastWaitMs = 40, dbName = DB_NAME, timeoutMs } = {}) {
   const kv = kvStore(storage);
+  const tab = kvStore(session);
+  let channel = null;
+  if (broadcast) {
+    try {
+      channel = new broadcast(`${PREFIX}round`);
+    } catch {
+      channel = null;
+    }
+  }
+  const current = roundInProgress(kv, tab, channel);
+  // The tabs answer while the database opens, so the wait costs the start little.
+  const answered = current.probe(broadcastWaitMs);
   /** @type {IDBDatabase | null} */
   let db = null;
   let dbProblem = null;
@@ -474,6 +694,7 @@ export async function openStore({ storage = null, indexedDB = null, caches = nul
     }
   }
 
+  const isTopic = (t) => !!t && typeof t.id === 'string' && typeof t.text === 'string' && Array.isArray(t.tags);
   /** @type {Record<string, Table | null>} */
   const tables = {};
   let logWhere;
@@ -481,18 +702,44 @@ export async function openStore({ storage = null, indexedDB = null, caches = nul
   const merged = { rounds: 0, topics: 0, waiting: 0 };
   let mergeProblem = null;
   if (db) {
+    kv.fullMessage = MESSAGES.quotaSmall;
     for (const t of TABLES) tables[t] = idbTable(db, t);
     logWhere = 'indexeddb';
     if (kv.persistent) {
       for (const name of ['rounds', 'topics']) {
         const key = `table:${name}`;
-        const rows = kv.get(key, null);
-        if (!rows || typeof rows !== 'object' || Array.isArray(rows)) continue;
-        const records = Object.values(rows).filter((r) => r && typeof r === 'object' && typeof r.id === 'string' && r.id !== '');
+        const read = () => {
+          const rows = kv.get(key, null);
+          if (!rows || typeof rows !== 'object' || Array.isArray(rows)) return null;
+          return Object.values(rows).filter((r) => r && typeof r === 'object' && typeof r.id === 'string' && r.id !== '' && (name === 'rounds' || isTopic(r)));
+        };
+        const records = read();
+        if (!records) continue;
         try {
-          merged[name] = await /** @type {any} */ (tables[name]).mergeMissing(records);
-          // Removed only after the database has committed them, so a failure leaves them where they were.
-          kv.remove(key);
+          /** @type {(record: any) => boolean} */
+          let arrived;
+          if (name === 'rounds') {
+            merged.rounds = await /** @type {any} */ (tables.rounds).mergeMissing(records);
+            const ids = new Set(records.map((r) => r.id));
+            arrived = (r) => ids.has(r.id);
+          } else {
+            // Each store gives out its own ids, so the same id can be two topics: topics are told apart by their words.
+            const bank = await /** @type {Table} */ (tables.topics).update((stored) => {
+              const both = mergeTopics(stored.filter(isTopic), records);
+              merged.topics = both.added;
+              return both.bank;
+            });
+            const keys = new Set(bank.map((t) => topicKey(t.text)));
+            arrived = (t) => keys.has(topicKey(t.text));
+          }
+          // Cleared only after the database has committed them, and only those: a failure, a full bank or a tab still
+          // using this storage leaves the rest where they are.
+          const left = (read() || []).filter((r) => !arrived(r));
+          if (left.length) {
+            kv.set(key, Object.fromEntries(left.map((r) => [r.id, r])));
+            merged.waiting += left.length;
+            mergeProblem = new StoreError('quota', MESSAGES.mergeWaiting);
+          } else kv.remove(key);
         } catch (e) {
           merged.waiting += records.length;
           mergeProblem = e;
@@ -527,6 +774,7 @@ export async function openStore({ storage = null, indexedDB = null, caches = nul
   const topics = /** @type {Table} */ (tables.topics);
   const recordings = tables.recordings;
   let lastRejected = 0;
+  await answered;
 
   return {
     status,
@@ -547,23 +795,7 @@ export async function openStore({ storage = null, indexedDB = null, caches = nul
       },
     },
 
-    /** The round in progress, saved on every change so a refresh can restore it. */
-    current: {
-      get() {
-        const saved = kv.get('current', null);
-        if (!saved || typeof saved !== 'object' || saved.v !== 1) return null;
-        if (saved.timer !== null && saved.timer !== undefined && !isTimer(saved.timer)) return null;
-        return saved;
-      },
-      /** @param {{v: 1, timer?: any} & Record<string, unknown>} round */
-      set(round) {
-        if (!round || typeof round !== 'object' || round.v !== 1) throw new StoreError('bad-input', 'A round in progress needs v: 1.');
-        kv.set('current', round);
-      },
-      clear() {
-        kv.remove('current');
-      },
-    },
+    current: current.api,
 
     rounds: {
       /** Saves a finished round (validated first). */
@@ -606,8 +838,15 @@ export async function openStore({ storage = null, indexedDB = null, caches = nul
 
     topics: {
       async list() {
-        const all = await topics.all();
-        return all.filter((t) => t && typeof t.id === 'string' && typeof t.text === 'string' && Array.isArray(t.tags));
+        return (await topics.all()).filter(isTopic);
+      },
+      /**
+       * Changes the bank that is stored now, which another tab may have changed since this one read it. `change` gets
+       * the stored topics and returns the new list, at once (no waiting). All or nothing; resolves with the new list.
+       * @param {(topics: any[]) => any[]} change
+       */
+      async update(change) {
+        return topics.update((rows) => change(rows.filter(isTopic)));
       },
       /** Replaces the whole bank in one step (all or nothing). */
       async replace(list) {
@@ -672,6 +911,7 @@ export async function openStore({ storage = null, indexedDB = null, caches = nul
       }
       try {
         kv.clearAll();
+        tab.clearAll();
       } catch {
         failed.push('settings');
       }
@@ -687,6 +927,7 @@ export async function openStore({ storage = null, indexedDB = null, caches = nul
 
     /** Closes the database (tests, and before deleting it). */
     close() {
+      current.stop();
       if (db) db.close();
     },
   };

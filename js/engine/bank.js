@@ -17,7 +17,7 @@ export const LIMITS = Object.freeze({
 
 export class BankError extends Error {
   /**
-   * @param {'too-big' | 'not-text' | 'empty' | 'bad-input'} code
+   * @param {'too-big' | 'not-text' | 'empty' | 'bad-input' | 'full'} code
    * @param {string} message
    */
   constructor(code, message) {
@@ -60,7 +60,7 @@ export function topicKey(text) {
     .trim();
 }
 
-/** FNV-1a, 32 bits: a short stable id from a topic key. Not for security; collisions only merge two topics. */
+/** FNV-1a, 32 bits: a short stable id from a topic key. Not for security; mergeTopics tells two topics that share one apart. */
 function fnv1a(text) {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i += 1) {
@@ -245,15 +245,28 @@ export function decodeTopicFile(bytes) {
   return readTopicFile(bytes).text;
 }
 
+/** `id`, or `id` with the first free number after it when another topic in the bank already has it. */
+function freeId(id, used) {
+  if (!used.has(id)) return id;
+  let n = 2;
+  while (used.has(`${id}-${n}`)) n += 1;
+  return `${id}-${n}`;
+}
+
 /**
- * Adds topics to a bank. A topic already in the bank is not added again; its tags are merged instead.
+ * Adds topics to a bank. A topic already in the bank is not added again; its tags are merged instead. A new topic
+ * whose id belongs to a different topic gets an id of its own: the database keeps one topic for each id.
  * @param {Topic[]} bank
  * @param {Topic[]} incoming
  */
 export function mergeTopics(bank, incoming) {
   const byKey = new Map();
   const out = bank.map((t) => ({ ...t, tags: [...t.tags] }));
-  for (const t of out) byKey.set(topicKey(t.text), t);
+  const used = new Set();
+  for (const t of out) {
+    byKey.set(topicKey(t.text), t);
+    used.add(t.id);
+  }
   let added = 0;
   let duplicate = 0;
   let overLimit = 0;
@@ -269,17 +282,40 @@ export function mergeTopics(bank, incoming) {
       overLimit += 1;
       continue;
     }
-    const copy = { ...t, tags: [...t.tags] };
+    const copy = { ...t, id: freeId(t.id, used), tags: [...t.tags] };
     out.push(copy);
     byKey.set(key, copy);
+    used.add(copy.id);
     added += 1;
   }
   return { bank: out, added, duplicate, overLimit };
 }
 
-/** Removes one topic by id. */
-export function removeTopic(bank, id) {
-  return bank.filter((t) => t.id !== id);
+/**
+ * Removes one topic by what it says, not by its id: in a bank another tab has changed, the id can belong to a different
+ * topic by now. `removed` is the topic as it was in the bank, or null when it is not there.
+ * @param {Topic[]} bank
+ * @param {string} text
+ * @returns {{bank: Topic[], removed: Topic | null}}
+ */
+export function removeTopic(bank, text) {
+  const key = topicKey(text);
+  const removed = bank.find((t) => topicKey(t.text) === key) || null;
+  return { bank: bank.filter((t) => t !== removed), removed };
+}
+
+/**
+ * Puts a removed topic back, at its old place when the bank is still that long. The rest of the bank stays as it is
+ * now; a topic added again by hand in the meantime is not doubled.
+ * @param {Topic[]} bank
+ * @param {Topic} topic
+ * @param {number} index where it was
+ */
+export function restoreTopic(bank, topic, index) {
+  const merged = mergeTopics(bank, [topic]);
+  if (merged.overLimit) throw new BankError('full', `Your topic bank is full at ${LIMITS.bankTopics} topics, so that topic could not be put back. Remove one and add it again.`);
+  if (merged.added) merged.bank.splice(index, 0, .../** @type {Topic[]} */ ([merged.bank.pop()]));
+  return merged.bank;
 }
 
 /**
