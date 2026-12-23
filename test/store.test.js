@@ -81,6 +81,43 @@ test('a new tab takes up the newest round left behind, and finished rounds are n
   assert.equal(still.current.taken(slot), false);
 });
 
+function fakeBroadcast() {
+  const topics = new Map();
+  return class FakeBroadcastChannel {
+    constructor(name) {
+      this.name = name;
+      this.closed = false;
+      this.listeners = new Set();
+      this.onmessage = null;
+      if (!topics.has(name)) topics.set(name, new Set());
+      topics.get(name).add(this);
+    }
+    addEventListener(type, fn) {
+      if (type === 'message') this.listeners.add(fn);
+    }
+    removeEventListener(type, fn) {
+      if (type === 'message') this.listeners.delete(fn);
+    }
+    postMessage(data) {
+      if (this.closed) return;
+      const peers = [...(topics.get(this.name) || [])];
+      queueMicrotask(() => {
+        for (const peer of peers) {
+          if (peer === this || peer.closed) continue;
+          const event = { data };
+          if (typeof peer.onmessage === 'function') peer.onmessage(event);
+          for (const fn of peer.listeners) fn(event);
+        }
+      });
+    }
+    close() {
+      this.closed = true;
+      const set = topics.get(this.name);
+      if (set) set.delete(this);
+    }
+  };
+}
+
 test('with no room to move a round to this tab, it is still the one this tab saves and lets go', async () => {
   const old = JSON.stringify(live('r1', '2027-01-05T10:00:00.000Z', { outline: 'x'.repeat(200) }));
   const storage = fakeLocalStorage({ quotaChars: old.length + 100 });
@@ -93,6 +130,36 @@ test('with no room to move a round to this tab, it is still the one this tab sav
   assert.equal((await openStore({ storage, session, indexedDB: null })).current.get().phase, 'ballot');
   store.current.clear();
   assert.equal((await openStore({ storage, session, indexedDB: null })).current.get(), null, 'a round that was let go stays gone');
+});
+
+test('when storage is full and another open tab holds the round, a new tab gives the place up instead of sharing it', async () => {
+  const broadcast = fakeBroadcast();
+  const firstRound = live('r1', '2027-01-05T10:00:00.000Z', { outline: 'x'.repeat(200) });
+  const serialized = JSON.stringify(firstRound);
+  const storage = fakeLocalStorage({ quotaChars: serialized.length + 100 });
+  const sessionA = fakeLocalStorage();
+  const tabA = await openStore({ storage, session: sessionA, indexedDB: null, broadcast, broadcastWaitMs: 5 });
+  tabA.current.set(firstRound);
+
+  const tabB = await openStore({ storage, session: fakeLocalStorage(), indexedDB: null, broadcast, broadcastWaitMs: 5 });
+  assert.equal(tabB.current.get(), null, 'second tab refuses to share the only saved slot');
+  assert.throws(
+    () => tabB.current.set(live('r2', '2027-01-05T10:05:00.000Z', { outline: 'y'.repeat(200) })),
+    (e) => e instanceof StoreError && e.code === 'quota',
+  );
+
+  // Tab A still owns its saved round cleanly and can keep updating it in place.
+  tabA.current.set({ ...firstRound, phase: 'speech' });
+  tabA.close();
+  tabB.close();
+  const reloadedA = await openStore({ storage, session: sessionA, indexedDB: null, broadcast, broadcastWaitMs: 5 });
+  assert.equal(reloadedA.current.get().phase, 'speech');
+  reloadedA.close();
+
+  // Once the holding tab is closed, a new tab adopts the leftover round when nobody answers.
+  const tabC = await openStore({ storage, session: fakeLocalStorage(), indexedDB: null, broadcast, broadcastWaitMs: 5 });
+  assert.equal(tabC.current.get().id, 'r1');
+  tabC.close();
 });
 
 test('with both backends the log lives in IndexedDB and settings in localStorage', async () => {

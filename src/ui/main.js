@@ -2052,7 +2052,13 @@ async function boot() {
   } catch {
     storageManager = null;
   }
-  app.store = await openStore({ storage, session, indexedDB: idb, caches: cacheStorage, storageManager });
+  let broadcast = null;
+  try {
+    broadcast = typeof window.BroadcastChannel === 'function' ? window.BroadcastChannel : null;
+  } catch {
+    broadcast = null;
+  }
+  app.store = await openStore({ storage, session, indexedDB: idb, caches: cacheStorage, storageManager, broadcast });
   app.settings = normalizeSettings(app.store.settings.get(DEFAULT_SETTINGS));
   applyLook();
   if (app.store.status.temporary) warn(MESSAGES.unavailable);

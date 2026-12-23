@@ -513,7 +513,9 @@ export function keeper(manager) {
  * @param {ReturnType<typeof kvStore>} kv
  * @param {ReturnType<typeof kvStore>} tab session storage
  */
-function roundInProgress(kv, tab) {
+function roundInProgress(kv, tab, channel = null) {
+  const heldByOthers = new Set();
+  const tabId = Math.random().toString(36).slice(2, 10);
   const read = (slot) => {
     const saved = kv.get(slot, null);
     if (!saved || typeof saved !== 'object' || saved.v !== 1) return null;
@@ -534,6 +536,30 @@ function roundInProgress(kv, tab) {
     const there = read(own.slot);
     return there && idOf(there) !== own.id ? null : { ...own, round: there };
   };
+  const send = (msg) => {
+    if (!channel) return;
+    try {
+      channel.postMessage({ ...msg, sender: tabId });
+    } catch {
+      // BroadcastChannel can refuse messages after close or in restricted contexts.
+    }
+  };
+  const onMessage = (event) => {
+    const msg = event && event.data;
+    if (!msg || typeof msg !== 'object' || msg.sender === tabId) return;
+    if (msg.type === 'who-holds') {
+      const own = mine();
+      if (own && own.round) send({ type: 'held', nonce: msg.nonce, slot: own.slot });
+    } else if (msg.type === 'held' && typeof msg.slot === 'string') {
+      heldByOthers.add(msg.slot);
+    } else if (msg.type === 'released' && typeof msg.slot === 'string') {
+      heldByOthers.delete(msg.slot);
+    }
+  };
+  if (channel) {
+    if (typeof channel.addEventListener === 'function') channel.addEventListener('message', onMessage);
+    else channel.onmessage = onMessage;
+  }
   const note = (slot, round) => {
     try {
       tab.set('round', { slot, id: idOf(round) });
@@ -544,6 +570,8 @@ function roundInProgress(kv, tab) {
   const write = (slot, round) => {
     kv.set(slot, round);
     note(slot, round);
+    heldByOthers.delete(slot);
+    send({ type: 'held', slot });
   };
   /** Removes a saved round that is no longer wanted; if the browser refuses, it is only skipped. */
   const drop = (slot) => {
@@ -555,55 +583,82 @@ function roundInProgress(kv, tab) {
     return false;
   };
   const newSlot = () => `current:${Math.random().toString(36).slice(2, 10)}`;
+  const probe = (waitMs = 40) => {
+    if (!channel || mine() || all().length === 0) return Promise.resolve();
+    send({ type: 'who-holds', nonce: tabId });
+    return new Promise((resolve) => setTimeout(resolve, waitMs));
+  };
+  const stop = () => {
+    if (!channel) return;
+    if (typeof channel.removeEventListener === 'function') channel.removeEventListener('message', onMessage);
+    else channel.onmessage = null;
+    try {
+      channel.close();
+    } catch {
+      // Ignore errors closing an already closed channel.
+    }
+  };
   return {
-    /**
-     * The round to go on with: this tab's own, or else the newest one saved, which moves to this tab.
-     * @param {(round: any) => boolean} [finished] true for a copy that holds nothing the log does not; it is removed
-     */
-    get(finished = () => false) {
-      const own = mine();
-      if (own && own.round && !finished(own.round)) return own.round;
-      const [newest] = all().filter(({ slot, round }) => !finished(round) || drop(slot)).sort((a, b) => (Date.parse(b.round.startedAt) || 0) - (Date.parse(a.round.startedAt) || 0));
-      if (!newest) return null;
-      try {
-        write(newSlot(), newest.round);
-      } catch {
-        // No room for a second copy; the round stays where it is, and that place is this tab's from now on.
-        note(newest.slot, newest.round);
-        return newest.round;
-      }
-      drop(newest.slot);
-      return newest.round;
-    },
-    /** @param {{v: 1, timer?: any} & Record<string, unknown>} round */
-    set(round) {
-      if (!round || typeof round !== 'object' || round.v !== 1) throw new StoreError('bad-input', 'A round in progress needs v: 1.');
-      const own = mine();
-      write(own ? own.slot : read('current') ? newSlot() : 'current', round);
-    },
-    /** Forgets this tab's round, and no other tab's. */
-    clear() {
-      const own = mine();
-      tab.remove('round');
-      if (own) kv.remove(own.slot);
-    },
-    /** The ids of every round in progress, in any tab. */
-    ids() {
-      return all().map(({ round }) => round.id);
-    },
-    /** True when another tab has a copy of this round too. @param {string} id */
-    shared(id) {
-      const own = tab.get('round', null);
-      return all().some(({ slot, round }) => round.id === id && !(own && own.slot === slot));
-    },
-    /**
-     * True when another tab has just moved this tab's round to itself (see `get`), so this tab should save its own
-     * again. `key` is the key a `storage` event names. After "Delete all" the round is nowhere, and this is false.
-     * @param {string | null} key
-     */
-    taken(key) {
-      const own = tab.get('round', null);
-      return !!own && key === PREFIX + own.slot && !kv.keys().includes(own.slot) && this.ids().includes(own.id);
+    probe,
+    stop,
+    api: {
+      /**
+       * The round to go on with: this tab's own, or else the newest one saved, which moves to this tab.
+       * @param {(round: any) => boolean} [finished] true for a copy that holds nothing the log does not; it is removed
+       */
+      get(finished = () => false) {
+        const own = mine();
+        if (own && own.round && !finished(own.round)) return own.round;
+        const candidates = all()
+          .filter(({ slot, round }) => !finished(round) || drop(slot))
+          .sort((a, b) => (Date.parse(b.round.startedAt) || 0) - (Date.parse(a.round.startedAt) || 0));
+        for (const entry of candidates) {
+          try {
+            write(newSlot(), entry.round);
+          } catch {
+            // No room for a second copy; give this place up when another open tab already holds it.
+            if (heldByOthers.has(entry.slot)) continue;
+            note(entry.slot, entry.round);
+            return entry.round;
+          }
+          drop(entry.slot);
+          return entry.round;
+        }
+        return null;
+      },
+      /** @param {{v: 1, timer?: any} & Record<string, unknown>} round */
+      set(round) {
+        if (!round || typeof round !== 'object' || round.v !== 1) throw new StoreError('bad-input', 'A round in progress needs v: 1.');
+        const own = mine();
+        write(own ? own.slot : read('current') ? newSlot() : 'current', round);
+      },
+      /** Forgets this tab's round, and no other tab's. */
+      clear() {
+        const own = mine();
+        tab.remove('round');
+        if (own) {
+          kv.remove(own.slot);
+          send({ type: 'released', slot: own.slot });
+        }
+      },
+      /** The ids of every round in progress, in any tab. */
+      ids() {
+        return all().map(({ round }) => round.id);
+      },
+      /** True when another tab has a copy of this round too. @param {string} id */
+      shared(id) {
+        const own = tab.get('round', null);
+        return all().some(({ slot, round }) => round.id === id && !(own && own.slot === slot));
+      },
+      /**
+       * True when another tab has just moved this tab's round to itself (see `get`), so this tab should save its own
+       * again. `key` is the key a `storage` event names. After "Delete all" the round is nowhere, and this is false.
+       * @param {string | null} key
+       */
+      taken(key) {
+        const own = tab.get('round', null);
+        return !!own && key === PREFIX + own.slot && !kv.keys().includes(own.slot) && this.ids().includes(own.id);
+      },
     },
   };
 }
@@ -618,12 +673,24 @@ function roundInProgress(kv, tab) {
  * @param {IDBFactory | null} [options.indexedDB]
  * @param {CacheStorage | null} [options.caches]  for "Delete all" (the service worker's caches)
  * @param {any} [options.storageManager]          navigator.storage, for asking the browser to keep the data (D41)
+ * @param {any} [options.broadcast]               BroadcastChannel constructor, so two tabs do not share one full slot
+ * @param {number} [options.broadcastWaitMs]      how long to wait for open tabs to claim saved rounds
  * @param {string} [options.dbName]
  * @param {number} [options.timeoutMs]
  */
-export async function openStore({ storage = null, session = null, indexedDB = null, caches = null, storageManager = null, dbName = DB_NAME, timeoutMs } = {}) {
+export async function openStore({ storage = null, session = null, indexedDB = null, caches = null, storageManager = null, broadcast = null, broadcastWaitMs = 40, dbName = DB_NAME, timeoutMs } = {}) {
   const kv = kvStore(storage);
   const tab = kvStore(session);
+  let channel = null;
+  if (broadcast) {
+    try {
+      channel = typeof broadcast === 'function' ? new broadcast(`${PREFIX}round`) : broadcast;
+    } catch {
+      channel = null;
+    }
+  }
+  const current = roundInProgress(kv, tab, channel);
+  await current.probe(broadcastWaitMs);
   /** @type {IDBDatabase | null} */
   let db = null;
   let dbProblem = null;
@@ -735,7 +802,7 @@ export async function openStore({ storage = null, session = null, indexedDB = nu
       },
     },
 
-    current: roundInProgress(kv, tab),
+    current: current.api,
 
     rounds: {
       /** Saves a finished round (validated first). */
@@ -867,6 +934,7 @@ export async function openStore({ storage = null, session = null, indexedDB = nu
 
     /** Closes the database (tests, and before deleting it). */
     close() {
+      current.stop();
       if (db) db.close();
     },
   };
