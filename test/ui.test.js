@@ -1331,3 +1331,24 @@ test('a key held down counts as one press: Finish prep does not run on into the 
     await chrome.close();
   }
 });
+
+test('part of a minute in the Custom numbers is rounded, so the round is as long as the fields say', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  try {
+    await click(page, '#empty-starter');
+    await wait(page, `!document.getElementById('deal').disabled`);
+    await click(page, '#format-custom');
+    for (const [id, value] of [['c-prep', '1.5'], ['c-speech', '2.5']]) await page.evaluate(`(() => { const e = document.getElementById('${id}'); e.value = '${value}'; e.dispatchEvent(new Event('change')); })()`);
+    assert.deepEqual(await page.evaluate(`['c-prep', 'c-speech'].map((id) => document.getElementById(id).value)`), ['2', '3']);
+    await click(page, '#deal');
+    await wait(page, `document.querySelectorAll('.card:not(:disabled)').length > 0`);
+    await click(page, '.card[data-index="0"]');
+    await wait(page, `!document.getElementById('screen-prep').hidden`);
+    assert.equal(await text(page, 'prep-format'), 'Custom. 2:00 to prepare.');
+    await click(page, '#prep-finish');
+    assert.equal(await text(page, 'speech-clock'), '3:00');
+    assert.equal(await text(page, 'timecard-big'), '3');
+  } finally {
+    await chrome.close();
+  }
+});

@@ -281,8 +281,9 @@ function readCustom() {
   const num = (id) => Number(byId(id).value);
   const next = customPreset(formats, {
     draw: num('c-draw'),
-    prepSeconds: num('c-prep') * 60,
-    speechMaxSeconds: num('c-speech') * 60,
+    // Whole minutes, as the two fields show them.
+    prepSeconds: Math.round(num('c-prep')) * 60,
+    speechMaxSeconds: Math.round(num('c-speech')) * 60,
     graceSeconds: num('c-grace'),
   });
   saveSettings({ custom: { draw: next.draw, choose: 1, prepSeconds: next.prepSeconds, speechMaxSeconds: next.speechMaxSeconds, graceSeconds: next.graceSeconds } });
