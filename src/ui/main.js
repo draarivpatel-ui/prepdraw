@@ -1219,13 +1219,19 @@ function renderBallot() {
 const sameRecord = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
+ * The log's entries of this round: the same id, or the same deal when a copy's speech got an id of its own (D42).
+ * @param {any} saved a round in progress
+ */
+const loggedCopies = (saved) => app.rounds.filter((r) => r.id === saved.id || Date.parse(r.at) === Date.parse(saved.startedAt));
+
+/**
  * True when the log has this round and the saved copy holds nothing typed, spoken or scored that the log does not. A
  * round can be open in two tabs, so one of them may have more in it than the one that was saved.
  * @param {any} saved a round in progress
  */
 function finished(saved) {
-  const logged = app.rounds.find((r) => r.id === saved.id);
-  if (!logged) return false;
+  const logged = loggedCopies(saved);
+  if (!logged.length) return false;
   const copy = R.restoreRound(saved);
   if (!copy) return true;
   if (copy.phase !== 'ballot') {
@@ -1233,7 +1239,7 @@ function finished(saved) {
     return [answer, ...points, sources].every((s) => s.trim() === '') && (!copy.speech || copy.speech.status === 'idle');
   }
   try {
-    return sameRecord(logged, R.toRecord(copy, { id: logged.id, now: now() }));
+    return logged.some((l) => sameRecord(l, R.toRecord(copy, { id: l.id, now: now() })));
   } catch {
     return false;
   }
@@ -2032,7 +2038,7 @@ async function boot() {
   app.store.keep.state().then(renderKeep);
   document.documentElement.dataset.ready = 'true';
   byId('loading').hidden = true;
-  if (app.round && app.rounds.some((r) => r.id === app.round.id)) toast('This round is already in the Log, but this copy is different. Saving it keeps both.', null, 8000);
+  if (app.round && loggedCopies(app.round).length) toast('This round is already in the Log, but this copy is different. Saving it keeps both.', null, 8000);
   renderOffline('checking');
   app.offlineSettled = keepOffline();
   renderOffline(await app.offlineSettled);

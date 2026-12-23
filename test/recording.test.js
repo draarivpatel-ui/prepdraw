@@ -272,6 +272,36 @@ test('two tabs: a speech recorded in one never replaces the recording of the sam
   }
 });
 
+test('two tabs: a copy that a closed tab left is let go once the round is saved with a recording', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await open();
+  try {
+    await toSettings(page);
+    await click(page, '#s-record');
+    await wait(page, `JSON.parse(localStorage.getItem('prepdraw:v1:settings') || '{}').record === true`);
+    await toSpeech(page, { start: false });
+    const tab = await chrome.openPage();
+    await goto(tab, `${srv.url}app/`);
+    await wait(tab, `!document.getElementById('screen-speech').hidden`);
+    await tab.close();
+    // The closed tab still counts as a copy, so this speech gets an id of its own.
+    await click(page, '#speech-start');
+    await wait(page, `document.getElementById('speech-rec').dataset.state === 'recording'`);
+    await click(page, '#speech-stop');
+    await wait(page, `!document.getElementById('ballot-audio').hidden`);
+    await click(page, '#ballot-save');
+    await wait(page, `document.querySelectorAll('#log-rows tr').length === 1`);
+    const later = await chrome.openPage();
+    await trapErrors(later);
+    await goto(later, `${srv.url}app/`);
+    assert.equal(await later.evaluate(`document.getElementById('screen-setup').hidden`), false, 'the finished round does not come back');
+    assert.deepEqual(await later.evaluate(`Object.keys(localStorage).filter((k) => k.startsWith('prepdraw:v1:current'))`), []);
+    assert.equal((await storedRecordings(later)).length, 1, 'the logged round has its recording');
+    assert.deepEqual([...(await pageErrors(page)), ...(await pageErrors(later))], []);
+  } finally {
+    await chrome.close();
+  }
+});
+
 test('a refused microphone leaves recording off with the reason and the way out, and the round still saves', { skip, timeout: 90000 }, async () => {
   const { chrome, page } = await open({ init: fakeMicScript({ refuse: 'NotAllowedError' }) });
   try {

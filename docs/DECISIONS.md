@@ -365,6 +365,8 @@ word, and a round in the log is never written over by the other copy:
 - At start, a saved copy whose round is already in the log is removed only when it holds nothing the log does not: the
   same scores, notes and times, or no outline and no speech yet. Any other copy comes back, and the screen says that the
   round is in the Log already and that saving keeps both.
+- A saved copy is matched to the log by its round id or by the moment it was dealt, because a speech can get an id of its
+  own.
 - Saving a copy that differs from the entry in the log gives it an id of its own, with its own copy of the recording,
   and the screen says that the Log now has both.
 - A recording is kept under its round's id. A speech that starts while another tab has the same round, or after it was
