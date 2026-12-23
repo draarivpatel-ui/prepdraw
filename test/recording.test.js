@@ -175,6 +175,35 @@ test('a speech is recorded as it goes, plays back on the ballot and in the Log, 
   }
 });
 
+/** Notes, for each recording the page saves, whether its Blob was made from plain bytes only (not from other Blobs). */
+const WATCH_SAVES = `(() => {
+  window.__saves = [];
+  const plain = new WeakSet();
+  window.Blob = new Proxy(Blob, { construct(T, args) { const b = new T(...args); if ((args[0] || []).every((x) => !(x instanceof Blob))) plain.add(b); return b; } });
+  const put = IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put = function (value) { if (this.name === 'recordings') window.__saves.push(plain.has(value.blob)); return put.apply(this, arguments); };
+})();`;
+
+test('a recording is saved as one piece of its own bytes each time, never as a Blob made of Blobs', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await open({ init: fakeMicScript() + WATCH_SAVES });
+  try {
+    await toSettings(page);
+    await click(page, '#s-record');
+    await wait(page, `JSON.parse(localStorage.getItem('prepdraw:v1:settings') || '{}').record === true`);
+    await toSpeech(page);
+    await wait(page, 'window.__saves.length === 2');
+    await click(page, '#speech-stop');
+    await wait(page, `!document.getElementById('ballot-audio').hidden`);
+    const saves = await page.evaluate('window.__saves');
+    assert.ok(saves.length >= 3 && saves.every(Boolean), JSON.stringify(saves));
+    const [kept] = await storedRecordings(page);
+    assert.deepEqual({ size: kept.size, type: kept.type, partial: kept.partial }, { size: 44 + 6 * 8000 * 2, type: 'audio/wav', partial: false }, 'all of it, with its type');
+    assert.deepEqual(await pageErrors(page), []);
+  } finally {
+    await chrome.close();
+  }
+});
+
 test('a reload in the middle of a recorded speech keeps what was recorded and says the recording stopped', { skip, timeout: 90000 }, async () => {
   const { chrome, page } = await open();
   try {

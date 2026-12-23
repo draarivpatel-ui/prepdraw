@@ -913,7 +913,10 @@ async function beginRecording() {
           const job = latest;
           latest = null;
           try {
-            await app.store.recordings.put({ id, roundId, blob: job.blob, mime: job.blob.type || 'audio/webm', durationMs: Math.max(0, Math.round(now() - startedAt)), partial: job.partial });
+            // Saved as one piece of bytes. Chrome on Linux (159) can crash as a whole when a Blob made of earlier Blobs,
+            // which is what a running recording is, goes into the database.
+            const blob = new Blob([await job.blob.arrayBuffer()], { type: job.blob.type });
+            await app.store.recordings.put({ id, roundId, blob, mime: job.blob.type || 'audio/webm', durationMs: Math.max(0, Math.round(now() - startedAt)), partial: job.partial });
             app.recordingIds.add(roundId);
           } catch (e) {
             if (full) continue;
