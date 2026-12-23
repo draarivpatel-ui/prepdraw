@@ -79,8 +79,8 @@ export function fakeIndexedDB({ quotaBytes = Infinity, failOpen = false, hangOpe
         if (closed) throw domError('InvalidStateError', 'The database connection is closing.');
         const list = Array.isArray(names) ? names : [names];
         for (const n of list) if (!rec.stores.has(n)) throw domError('NotFoundError', `No object store ${n}`);
-        /** staged copies of every store in the transaction */
-        const stage = new Map(list.map((n) => [n, new Map(rec.stores.get(n))]));
+        /** staged copies of every store in the transaction, taken when it starts running */
+        const stage = new Map(list.map((n) => [n, new Map()]));
         const ops = [];
         let finished = false;
         const tx = {
@@ -109,6 +109,7 @@ export function fakeIndexedDB({ quotaBytes = Infinity, failOpen = false, hangOpe
               if (mode !== 'readwrite') throw domError('ReadOnlyError', 'The transaction is read-only.');
             };
             return {
+              transaction: tx,
               put(value) {
                 write();
                 if (!value || typeof value.id !== 'string') throw domError('DataError', 'The object has no id.');
@@ -144,6 +145,7 @@ export function fakeIndexedDB({ quotaBytes = Infinity, failOpen = false, hangOpe
         };
         setTimeout(() => {
           if (finished) return;
+          for (const [n, rows] of stage) for (const [k, v] of /** @type {Map<string, any>} */ (rec.stores.get(n))) rows.set(k, v);
           for (const op of ops) op();
           if (finished) return;
           if (mode === 'readwrite') {

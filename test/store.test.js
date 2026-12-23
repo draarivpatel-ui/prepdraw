@@ -111,6 +111,34 @@ test('when the move into the database fails, the fallback rows stay where they a
   assert.equal(storage.getItem('prepdraw:v1:table:rounds'), before, 'nothing was lost');
 });
 
+test('a topic change made in one tab keeps the topics another tab added, in every kind of storage', async () => {
+  const kinds = { database: () => ({ storage: fakeLocalStorage(), indexedDB: fakeIndexedDB() }), 'local storage': () => ({ storage: fakeLocalStorage(), indexedDB: null }) };
+  for (const [kind, make] of Object.entries(kinds)) {
+    const shared = make();
+    const one = await openStore(shared);
+    const two = await openStore(shared);
+    const [first, second, third] = parseTopics('First invented?\nSecond invented?\nThird invented?').topics;
+    await one.topics.update(() => [first, second]);
+    // Both tabs change the bank at the same moment, each knowing nothing of the other's change.
+    const [added, removed] = await Promise.all([one.topics.update((rows) => [...rows, third]), two.topics.update((rows) => rows.filter((t) => t.id !== first.id))]);
+    assert.deepEqual(added.map((t) => t.text).sort(), ['First invented?', 'Second invented?', 'Third invented?'], kind);
+    assert.deepEqual(removed.map((t) => t.text).sort(), ['Second invented?', 'Third invented?'], kind);
+    assert.deepEqual((await one.topics.list()).map((t) => t.text).sort(), ['Second invented?', 'Third invented?'], kind);
+  }
+});
+
+test('a topic change that throws or does not fit leaves the bank as it was, with the reason', async () => {
+  for (const shared of [{ storage: fakeLocalStorage(), indexedDB: fakeIndexedDB({ quotaBytes: 4000 }) }, { storage: fakeLocalStorage({ quotaChars: 4000 }), indexedDB: null }]) {
+    const store = await openStore(shared);
+    await store.topics.update(() => parseTopics('First invented?').topics);
+    const big = parseTopics(Array.from({ length: 300 }, (_, i) => `Bulk invented question ${i}?`).join('\n')).topics;
+    await assert.rejects(store.topics.update((rows) => [...rows, ...big]), (e) => e instanceof StoreError && e.code === 'quota');
+    const own = new RangeError('The change itself says no.');
+    await assert.rejects(store.topics.update(() => { throw own; }), (e) => e === own);
+    assert.deepEqual((await store.topics.list()).map((t) => t.text), ['First invented?']);
+  }
+});
+
 test('replacing the topic bank is all or nothing', async () => {
   const bank = parseTopics('First invented?\nSecond invented?').topics;
   const big = parseTopics(Array.from({ length: 300 }, (_, i) => `Bulk invented question ${i}?`).join('\n')).topics;

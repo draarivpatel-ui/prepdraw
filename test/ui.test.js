@@ -870,3 +870,31 @@ test('Undo of a removed topic brings that topic back and keeps the topics added 
     await chrome.close();
   }
 });
+
+/** A second tab on the same profile, on the practice room. */
+async function openSecondTab(chrome) {
+  const tab = await chrome.openPage();
+  await trapErrors(tab);
+  await tab.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await goto(tab, `${srv.url}app/`);
+  return tab;
+}
+
+test('two tabs: removing a topic in one keeps the topics added in the other', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  try {
+    await addTopics(page, ['Invented topic A?', 'Invented topic B?'], 2);
+    const tab = await openSecondTab(chrome);
+    await addTopics(page, ['Invented topic C?'], 3);
+    await tab.evaluate(`location.hash = '#topics'`);
+    await wait(tab, `document.querySelectorAll('#t-list li').length === 2`);
+    await click(tab, `#t-list button[aria-label="Remove topic: Invented topic A?"]`);
+    await wait(tab, `![...document.querySelectorAll('#t-list li')].some((li) => li.textContent.includes('Invented topic A?'))`);
+    await reload(page);
+    assert.deepEqual((await listed(page)).sort(), ['Invented topic B?', 'Invented topic C?']);
+    assert.deepEqual(await listed(tab), ['Invented topic B?', 'Invented topic C?'], 'the tab that made the change now shows both');
+    assert.deepEqual([...(await pageErrors(page)), ...(await pageErrors(tab))], []);
+  } finally {
+    await chrome.close();
+  }
+});

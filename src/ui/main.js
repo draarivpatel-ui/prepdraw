@@ -1247,9 +1247,15 @@ function abandon(what) {
 
 // Topics ----------------------------------------------------------------------------------------------------------
 
-async function saveBank(next) {
-  await app.store.topics.replace(next);
-  app.bank = next;
+/**
+ * Applies one change to the stored bank, so topics another tab added or removed since this one read them stay as that
+ * tab left them. The list keeps its order here; topics from another tab come last.
+ * @param {(bank: any[]) => any[]} change
+ */
+async function changeBank(change) {
+  const place = new Map(app.bank.map((t, i) => [t.id, i]));
+  const at = (t) => place.get(t.id) ?? place.size;
+  app.bank = await app.store.topics.update((stored) => change(stored.sort((a, b) => at(a) - at(b))));
 }
 
 function result(lines, tone = '') {
@@ -1277,9 +1283,9 @@ async function addParsed(parsed, emptyMessage, notice = null) {
     result(lines, 'caution');
     return false;
   }
-  const merged = mergeTopics(app.bank, parsed.topics);
+  let merged;
   try {
-    await saveBank(merged.bank);
+    await changeBank((bank) => (merged = mergeTopics(bank, parsed.topics)).bank);
   } catch (e) {
     result([e && e.message ? e.message : 'The topics could not be saved, so the bank is as it was. Try again, or free some space on this device.'], 'error');
     return false;
@@ -1332,9 +1338,9 @@ async function addFile() {
 
 async function addStarter() {
   const incoming = STARTER.topics.map((q) => ({ id: topicId(q.text), text: q.text, tags: starterTags(q) }));
-  const merged = mergeTopics(app.bank, incoming);
+  let merged;
   try {
-    await saveBank(merged.bank);
+    await changeBank((bank) => (merged = mergeTopics(bank, incoming)).bank);
   } catch (e) {
     const msg = e && e.message ? e.message : 'The starter questions could not be saved, so the bank is as it was. Try again, or free some space on this device.';
     if (app.view === 'topics') result([msg], 'error');
@@ -1375,7 +1381,7 @@ function renderTopics() {
       remove.addEventListener('click', async () => {
         const at = app.bank.findIndex((x) => x.id === t.id);
         try {
-          await saveBank(removeTopic(app.bank, t.id));
+          await changeBank((bank) => removeTopic(bank, t.id));
         } catch (e) {
           result([e && e.message ? e.message : 'That topic could not be removed. Reload the page and try again.'], 'error');
           return;
@@ -1384,7 +1390,7 @@ function renderTopics() {
         byId('t-filter').focus();
         toast('Topic removed.', async () => {
           try {
-            await saveBank(restoreTopic(app.bank, t, at));
+            await changeBank((bank) => restoreTopic(bank, t, at));
           } catch (e) {
             result([e && e.message ? e.message : 'That topic could not be put back. Reload the page and add it again.'], 'error');
             return;

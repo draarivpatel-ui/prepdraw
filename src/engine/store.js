@@ -168,6 +168,7 @@ export function kvStore(storage) {
  * @property {() => Promise<any[]>} all
  * @property {() => Promise<void>} clear
  * @property {(records: any[]) => Promise<void>} replaceAll   all or nothing
+ * @property {(change: (records: any[]) => any[]) => Promise<any[]>} update   changes what is stored now, in one step
  * @property {(records: any[]) => Promise<number>} [mergeMissing]   adds records whose id is new; all or nothing
  */
 
@@ -202,6 +203,11 @@ export function memoryTable() {
       records.forEach(checkRecord);
       rows.clear();
       for (const r of records) rows.set(r.id, structuredClone(r));
+    },
+    async update(change) {
+      const next = change([...rows.values()].map((r) => structuredClone(r)));
+      await this.replaceAll(next);
+      return next;
     },
     async mergeMissing(records) {
       records.forEach(checkRecord);
@@ -258,6 +264,12 @@ export function localTable(kv, name) {
       const rows = {};
       for (const r of records) rows[r.id] = r;
       kv.set(key, rows);
+    },
+    async update(change) {
+      // Nothing is awaited between the read and the write, so no other tab's write can fall in between.
+      const next = change(Object.values(read()));
+      await this.replaceAll(next);
+      return next;
     },
   };
 }
@@ -379,6 +391,35 @@ export function idbTable(db, store) {
         os.clear();
         for (const r of records) os.put(r);
       });
+    },
+    async update(change) {
+      /** @type {any[]} */
+      let next = [];
+      /** @type {{error: unknown} | null} */
+      let thrown = null;
+      try {
+        // The browser runs write transactions on one store one after another, across tabs too, so `change` always
+        // sees what the last one left.
+        await inTransaction(db, store, 'readwrite', (os) => {
+          const all = os.getAll();
+          all.onsuccess = () => {
+            try {
+              next = change(all.result);
+              next.forEach(checkRecord);
+              os.clear();
+              for (const r of next) os.put(r);
+            } catch (error) {
+              thrown = { error };
+              os.transaction.abort();
+            }
+          };
+        });
+      } catch (e) {
+        if (!thrown) throw e;
+        const { error } = /** @type {{error: unknown}} */ (thrown);
+        throw isQuotaError(error) ? wrap(error, 'save that') : error;
+      }
+      return next;
     },
     /** Adds the records whose id is not stored yet, in one transaction (all or nothing); resolves with how many. */
     async mergeMissing(records) {
@@ -523,6 +564,7 @@ export async function openStore({ storage = null, indexedDB = null, caches = nul
     mergeProblem: mergeProblem ? MESSAGES.mergeWaiting : null,
   };
 
+  const isTopic = (t) => !!t && typeof t.id === 'string' && typeof t.text === 'string' && Array.isArray(t.tags);
   const rounds = /** @type {Table} */ (tables.rounds);
   const topics = /** @type {Table} */ (tables.topics);
   const recordings = tables.recordings;
@@ -606,8 +648,15 @@ export async function openStore({ storage = null, indexedDB = null, caches = nul
 
     topics: {
       async list() {
-        const all = await topics.all();
-        return all.filter((t) => t && typeof t.id === 'string' && typeof t.text === 'string' && Array.isArray(t.tags));
+        return (await topics.all()).filter(isTopic);
+      },
+      /**
+       * Changes the bank that is stored now, which another tab may have changed since this one read it. `change` gets
+       * the stored topics and returns the new list, at once (no waiting). All or nothing; resolves with the new list.
+       * @param {(topics: any[]) => any[]} change
+       */
+      async update(change) {
+        return topics.update((rows) => change(rows.filter(isTopic)));
       },
       /** Replaces the whole bank in one step (all or nothing). */
       async replace(list) {
