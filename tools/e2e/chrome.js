@@ -61,6 +61,8 @@ class Cdp {
     this.pending = new Map();
     /** @type {Set<(msg: any) => void>} */
     this.listeners = new Set();
+    /** @type {Set<() => void>} what to call when the connection closes, one for each waitFor still waiting */
+    this.waiters = new Set();
     ws.addEventListener('message', (ev) => {
       const msg = JSON.parse(String(ev.data));
       if (msg.id !== undefined && this.pending.has(msg.id)) {
@@ -77,6 +79,7 @@ class Cdp {
       this.closed = true;
       for (const p of this.pending.values()) p.fail(new Error(`${p.method}: ${STOPPED}`));
       this.pending.clear();
+      for (const stop of [...this.waiters]) stop();
     });
   }
 
@@ -103,19 +106,27 @@ class Cdp {
    * @param {string} method @param {{sessionId?: string, test?: (params: any) => boolean, timeoutMs?: number}} [options]
    */
   waitFor(method, { sessionId, test = () => true, timeoutMs = 15000 } = {}) {
+    // Nor will an event come after the connection closed.
+    if (this.closed) return Promise.reject(new Error(`${method}: ${STOPPED}`));
     return new Promise((ok, fail) => {
-      const timer = setTimeout(() => {
+      const end = () => {
+        clearTimeout(timer);
         off();
-        fail(new Error(`timed out waiting for ${method}`));
-      }, timeoutMs);
+        this.waiters.delete(stop);
+      };
+      const stop = (why = `${method}: ${STOPPED}`) => {
+        end();
+        fail(new Error(why));
+      };
+      const timer = setTimeout(() => stop(`timed out waiting for ${method}`), timeoutMs);
       const off = this.on((msg) => {
         if (msg.method !== method) return;
         if (sessionId && msg.sessionId !== sessionId) return;
         if (!test(msg.params)) return;
-        clearTimeout(timer);
-        off();
+        end();
         ok(msg.params);
       });
+      this.waiters.add(stop);
     });
   }
 }

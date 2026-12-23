@@ -42,9 +42,10 @@ after(async () => {
 test('after one load the room works offline: a full round with the network cut and then with the server gone', { skip, timeout: 180000 }, async () => {
   const srv = await startServer({ root: out, port: 0, onRequest: (method, path) => requests.push(`${method} ${path}`) });
   let open = true;
-  const chrome = await launchChrome({ width: 1280, height: 900 });
-  const { page } = chrome;
+  let chrome = null;
   try {
+    chrome = await launchChrome({ width: 1280, height: 900 });
+    const { page } = chrome;
     await trapErrors(page);
     await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     const watch = await watchPage(page);
@@ -109,7 +110,7 @@ test('after one load the room works offline: a full round with the network cut a
     assert.deepEqual(watch.requests.filter((u) => !u.startsWith(srv.url)), [], 'nothing outside the site');
     assert.deepEqual(requests.filter((r) => /canary/i.test(r)), [], 'the canary folders were never requested');
   } finally {
-    await chrome.close();
+    if (chrome) await chrome.close();
     if (open) await srv.close();
   }
 });

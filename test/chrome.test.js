@@ -3,8 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { browserSkip, findChrome, launchChrome } from '../tools/e2e/chrome.js';
+import { realClockRun } from '../tools/e2e/real-clock.js';
 import { REPO_ROOT } from './helpers/formats.js';
 
 const only = (...paths) => (path) => paths.includes(path);
@@ -36,11 +38,14 @@ test('when Chrome stops in the middle of a test, every later command says so at 
   const chrome = await launchChrome();
   try {
     const waiting = chrome.page.evaluate('new Promise(() => undefined)');
+    const event = assert.rejects(chrome.page.waitFor('Page.loadEventFired'), /Page\.loadEventFired: Chrome stopped/);
     await assert.rejects(Promise.all([waiting, chrome.cdp.send('Browser.crash')]), /Chrome stopped/);
     const t0 = performance.now();
     await assert.rejects(chrome.page.evaluate('1 + 1'), /Runtime\.evaluate: Chrome stopped/);
     await assert.rejects(chrome.page.goto('about:blank'), /Chrome stopped/);
+    await event;
     assert.ok(performance.now() - t0 < 2000, 'no waiting for a time limit');
+    assert.ok(!process.getActiveResourcesInfo().includes('Timeout'), 'and no time limit is left running, which would keep the tests from ending');
   } finally {
     await chrome.close();
   }
@@ -51,4 +56,25 @@ test('the clock check ends with the reason when there is no Chrome', { timeout: 
   assert.equal(r.signal, null, 'it ended by itself');
   assert.equal(r.status, 1);
   assert.match(r.stderr, /Google Chrome not found/);
+});
+
+test('the clock check closes Chrome when its server cannot start', { skip: browserSkip(), timeout: 30000 }, async () => {
+  const taken = createServer();
+  await new Promise((ok) => taken.listen(0, '127.0.0.1', () => ok(undefined)));
+  const running = () => process.getActiveResourcesInfo().filter((x) => x === 'ProcessWrap').length;
+  try {
+    await assert.rejects(realClockRun({ seconds: 1, port: /** @type {any} */ (taken.address()).port }), /EADDRINUSE/);
+    assert.equal(running(), 0, 'no Chrome is left');
+  } finally {
+    taken.close();
+  }
+});
+
+test('the offline test fails at once, and ends, when Chrome is required and missing', { timeout: 60000 }, () => {
+  const env = { ...process.env, PREPDRAW_CHROME: join(REPO_ROOT, 'no-chrome-here'), PREPDRAW_REQUIRE_BROWSER: '1' };
+  delete env.NODE_TEST_CONTEXT;
+  const r = spawnSync(process.execPath, [join(REPO_ROOT, 'test', 'offline.test.js')], { env, encoding: 'utf8', timeout: 20000 });
+  assert.equal(r.signal, null, 'it ended by itself');
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /Google Chrome not found/);
 });

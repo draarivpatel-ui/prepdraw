@@ -18,14 +18,15 @@ import { startServer } from '../serve.js';
 import { launchChrome, watchPage } from './chrome.js';
 
 /**
- * @param {{seconds?: number, toleranceMs?: number, log?: (s: string) => void}} [options]
+ * @param {{seconds?: number, toleranceMs?: number, port?: number, log?: (s: string) => void}} [options]
  */
-export async function realClockRun({ seconds = 60, toleranceMs = 100, log = () => {} } = {}) {
+export async function realClockRun({ seconds = 60, toleranceMs = 100, port = 0, log = () => {} } = {}) {
   const { out } = await build();
   // Chrome first: when it is missing, a server already listening would keep this script from ending.
   const chrome = await launchChrome();
-  const server = await startServer({ root: out, port: 0 });
+  let server = null;
   try {
+    server = await startServer({ root: out, port });
     const { page } = chrome;
     const watch = await watchPage(page);
     await page.goto(`${server.url}app/`);
@@ -79,7 +80,7 @@ export async function realClockRun({ seconds = 60, toleranceMs = 100, log = () =
     };
   } finally {
     await chrome.close();
-    await server.close();
+    if (server) await server.close();
   }
 }
 
