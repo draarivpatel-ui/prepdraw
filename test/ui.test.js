@@ -1194,6 +1194,8 @@ const saveRound = async (page) => {
   await click(page, '#ballot-save');
   await wait(page, `!document.getElementById('view-log').hidden`);
 };
+/** How many rows of the log offer to play a recording. */
+const listenButtons = (page) => page.evaluate(`[...document.querySelectorAll('#log-rows button')].filter((b) => b.textContent === 'Listen').length`);
 /** What the log holds, read straight from the database. */
 const LOGGED = `new Promise((ok, fail) => { const r = indexedDB.open('prepdraw'); r.onerror = () => fail(r.error); r.onsuccess = () => { const q = r.result.transaction('rounds').objectStore('rounds').getAll(); q.onsuccess = () => { r.result.close(); ok(q.result.map(({ id, notes }) => ({ id, notes }))); }; }; })`;
 
@@ -1227,7 +1229,7 @@ test('two tabs: notes typed on a round that another tab has saved come back afte
     assert.deepEqual(logged.map((r) => r.notes).sort(), ['Typed in the first tab.', 'Typed in the second tab.']);
     assert.equal(logged.find((r) => r.id === roundId).notes, 'Typed in the second tab.', 'the round saved first is as it was');
     assert.deepEqual(await page.evaluate(RECORDINGS), logged.map((r) => `rec-${r.id}`).sort(), 'and each has the recording');
-    assert.equal(await page.evaluate(`[...document.querySelectorAll('#log-rows button')].filter((b) => b.textContent === 'Listen').length`), 2);
+    assert.equal(await listenButtons(page), 2);
     await reload(page);
     assert.equal(await page.evaluate(`document.querySelectorAll('#log-rows tr').length`), 2);
     assert.deepEqual([...(await pageErrors(page)), ...(await pageErrors(tab))], []);
@@ -1269,6 +1271,7 @@ test('two tabs: opening the Log shows rounds saved in another tab and drops dele
     await page.evaluate(`location.hash = '#log'`);
     await wait(page, `!document.getElementById('view-log').hidden && document.querySelectorAll('#log-rows tr').length === 2`);
     assert.equal(await text(page, 'log-count'), '2 rounds, kept on this device.');
+    assert.equal(await listenButtons(page), 2, 'each round keeps its own recording');
 
     await click(tab, `#log-rows button[aria-label^="Delete the round"]`);
     await wait(tab, `document.querySelectorAll('#log-rows tr').length === 1`);
@@ -1278,6 +1281,7 @@ test('two tabs: opening the Log shows rounds saved in another tab and drops dele
     await page.evaluate(`location.hash = '#log'`);
     await wait(page, `!document.getElementById('view-log').hidden && document.querySelectorAll('#log-rows tr').length === 1`);
     assert.equal(await text(page, 'log-count'), '1 round, kept on this device.');
+    assert.equal(await listenButtons(page), 1, 'each round keeps its own recording');
     assert.deepEqual([...(await pageErrors(page)), ...(await pageErrors(tab))], []);
   } finally {
     await chrome.close();

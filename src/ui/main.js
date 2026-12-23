@@ -1519,10 +1519,12 @@ function askToKeep() {
 
 let logRenderToken = 0;
 
+/** Draws the Log from what is stored now: another tab may have saved or deleted rounds and recordings. */
 async function renderLog() {
   const token = ++logRenderToken;
   try {
     app.rounds = await app.store.rounds.list();
+    if (app.store.recordings) app.recordingIds = new Set((await app.store.recordings.list()).map((rec) => rec.roundId));
   } catch (e) {
     warn(e && e.message ? e.message : MESSAGES.unavailable);
   }
