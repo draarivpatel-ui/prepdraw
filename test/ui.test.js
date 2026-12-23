@@ -1164,6 +1164,35 @@ test('two tabs: a round saved to the log while another tab is starting keeps its
   }
 });
 
+test('two tabs: with storage full, a new tab leaves the round of the open tab alone', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  try {
+    await toSpeech(page);
+    const round = await page.evaluate(`JSON.parse(localStorage.getItem('prepdraw:v1:current')).id`);
+    // Fills the storage until less than half a round fits, so there is no room for a second copy.
+    await page.evaluate(`(() => {
+      const room = localStorage.getItem('prepdraw:v1:current').length / 2;
+      let n = 0;
+      for (let size = 2 ** 22; size > room; size /= 2) {
+        for (;;) { try { localStorage.setItem('filler' + n, 'x'.repeat(size)); n += 1; } catch { break; } }
+      }
+    })()`);
+    const tab = await openSecondTab(chrome);
+    await wait(tab, `!document.getElementById('screen-setup').hidden`);
+    assert.equal(await tab.evaluate(`sessionStorage.getItem('prepdraw:v1:round')`), null, 'it took no place');
+    await reload(page);
+    assert.equal(await page.evaluate(`JSON.parse(localStorage.getItem('prepdraw:v1:current')).id`), round);
+    assert.equal(await page.evaluate(`document.getElementById('screen-speech').hidden`), false, 'the first tab goes on with its round');
+    assert.deepEqual([...(await pageErrors(page)), ...(await pageErrors(tab))], []);
+    // Once the first tab is closed, nobody holds the round and the next tab takes it up.
+    await page.close();
+    const later = await openSecondTab(chrome);
+    await wait(later, `!document.getElementById('screen-speech').hidden`);
+  } finally {
+    await chrome.close();
+  }
+});
+
 test('two tabs: a recording that begins while another tab is starting is kept', { skip, timeout: 60000 }, async () => {
   const { chrome, page } = await openRoom();
   try {

@@ -371,6 +371,8 @@ word, and a round in the log is never written over by the other copy:
   and the screen says that the Log now has both.
 - A recording is kept under its round's id. A speech that starts while another tab has the same round, or after it was
   saved, first gets an id of its own. Until one of them is saved, two copies made after the speech share one recording.
+- With storage full there is no room for a second copy. A new tab then asks the open tabs which copies they hold
+  (`BroadcastChannel`) and leaves those alone. A tab the browser has frozen does not answer, and then both use one copy.
 
 Clearing out recordings that belong to no round reads the recordings, then the rounds in progress, then the log, so a
 round that moves from one to the other in the meantime is always seen. Tests: `test/ui.test.js` and

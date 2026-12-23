@@ -88,7 +88,6 @@ function fakeBroadcast() {
       this.name = name;
       this.closed = false;
       this.listeners = new Set();
-      this.onmessage = null;
       if (!topics.has(name)) topics.set(name, new Set());
       topics.get(name).add(this);
     }
@@ -105,7 +104,6 @@ function fakeBroadcast() {
         for (const peer of peers) {
           if (peer === this || peer.closed) continue;
           const event = { data };
-          if (typeof peer.onmessage === 'function') peer.onmessage(event);
           for (const fn of peer.listeners) fn(event);
         }
       });
