@@ -14,14 +14,14 @@ import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { build } from '../tools/build.js';
 import { startServer } from '../tools/serve.js';
-import { chromeAvailable, launchChrome, watchPage } from '../tools/e2e/chrome.js';
+import { browserSkip, launchChrome, watchPage } from '../tools/e2e/chrome.js';
 import { A11Y_CHECK } from '../tools/e2e/a11y.js';
 import { click, goto, pageErrors, press, reload, shiftRound, trapErrors, wait } from '../tools/e2e/app.js';
 import { FILE_NOTICES } from '../src/engine/bank.js';
 import { REPO_ROOT } from './helpers/formats.js';
 import { scratchDir } from './helpers/scratch.js';
 
-const skip = process.env.PREPDRAW_SKIP_BROWSER === '1' ? 'PREPDRAW_SKIP_BROWSER=1' : chromeAvailable() ? false : 'Google Chrome not found';
+const skip = browserSkip();
 
 let dir;
 let srv;

@@ -9,14 +9,40 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 
-export const CHROME_PATH = process.env.PREPDRAW_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const MAC_CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+/** The names Chrome and Chromium go by on Linux. Google's own package comes first: Ubuntu lets it run its sandbox. */
+const COMMANDS = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'];
+
+/**
+ * Where Chrome is: PREPDRAW_CHROME when it is set, else the Mac app, else the first of COMMANDS in a folder on PATH.
+ * Null when there is none.
+ * @param {{env?: Record<string, string | undefined>, exists?: (path: string) => boolean}} [options]
+ */
+export function findChrome({ env = process.env, exists = existsSync } = {}) {
+  if (env.PREPDRAW_CHROME) return exists(env.PREPDRAW_CHROME) ? env.PREPDRAW_CHROME : null;
+  const folders = (env.PATH || '').split(delimiter).filter(Boolean);
+  return [MAC_CHROME, ...COMMANDS.flatMap((name) => folders.map((folder) => join(folder, name)))].find((path) => exists(path)) || null;
+}
+
+export const CHROME_PATH = findChrome();
 /** Scratch area for throwaway profiles (the build brief names this folder). */
 export const SCRATCH = process.env.PREPDRAW_SCRATCH || (process.platform === 'darwin' ? '/private/tmp/prepdraw-build' : tmpdir());
 
-export function chromeAvailable() {
-  return existsSync(CHROME_PATH);
+const NOT_FOUND = 'Google Chrome not found; set PREPDRAW_CHROME to its path';
+
+/**
+ * The `skip` value of every test that starts Chrome: false to run it, or the reason it is skipped. With
+ * PREPDRAW_REQUIRE_BROWSER=1 (the online checks set it) a missing Chrome is not a reason to skip, so the tests run
+ * and fail instead of passing without being run.
+ * @param {{env?: Record<string, string | undefined>, chrome?: string | null}} [options]
+ * @returns {string | false}
+ */
+export function browserSkip({ env = process.env, chrome = CHROME_PATH } = {}) {
+  if (env.PREPDRAW_REQUIRE_BROWSER === '1') return false;
+  if (env.PREPDRAW_SKIP_BROWSER === '1') return 'PREPDRAW_SKIP_BROWSER=1';
+  return chrome ? false : NOT_FOUND;
 }
 
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -93,7 +119,7 @@ class Cdp {
  * @param {{width?: number, height?: number, extraArgs?: string[], mute?: boolean}} [options]
  */
 export async function launchChrome({ width = 1280, height = 900, extraArgs = [], mute = true } = {}) {
-  if (!chromeAvailable()) throw new Error(`Google Chrome not found at ${CHROME_PATH}`);
+  if (!CHROME_PATH) throw new Error(NOT_FOUND);
   await mkdir(SCRATCH, { recursive: true });
   const profile = await mkdtemp(join(SCRATCH, 'chrome-profile-'));
   const args = [

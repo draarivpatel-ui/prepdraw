@@ -12,12 +12,12 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { build } from '../tools/build.js';
 import { startServer } from '../tools/serve.js';
-import { chromeAvailable, launchChrome, watchPage } from '../tools/e2e/chrome.js';
+import { browserSkip, launchChrome, watchPage } from '../tools/e2e/chrome.js';
 import { click, goto, pageErrors, reload, shiftRound, trapErrors, wait } from '../tools/e2e/app.js';
 import { REPO_ROOT } from './helpers/formats.js';
 import { scratchDir } from './helpers/scratch.js';
 
-const skip = process.env.PREPDRAW_SKIP_BROWSER === '1' ? 'PREPDRAW_SKIP_BROWSER=1' : chromeAvailable() ? false : 'Google Chrome not found';
+const skip = browserSkip();
 const CANARY = 'INVENTED-CANARY-0000, not a real secret';
 
 let dir;

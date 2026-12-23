@@ -15,13 +15,13 @@ import { mkdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { build } from '../tools/build.js';
 import { startServer } from '../tools/serve.js';
-import { chromeAvailable, launchChrome, watchPage } from '../tools/e2e/chrome.js';
+import { browserSkip, launchChrome, watchPage } from '../tools/e2e/chrome.js';
 import { click, goto, pageErrors, reload, trapErrors, wait } from '../tools/e2e/app.js';
 import { fakeMicScript } from '../tools/e2e/fake-mic.js';
 import { REPO_ROOT } from './helpers/formats.js';
 import { scratchDir } from './helpers/scratch.js';
 
-const skip = process.env.PREPDRAW_SKIP_BROWSER === '1' ? 'PREPDRAW_SKIP_BROWSER=1' : chromeAvailable() ? false : 'Google Chrome not found';
+const skip = browserSkip();
 const AUTOPLAY = ['--autoplay-policy=no-user-gesture-required'];
 const CHROME_MIC = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', ...AUTOPLAY];
 

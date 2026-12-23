@@ -25,3 +25,5 @@ jobs:
           node-version: '22'
       - name: Run test suite
         run: npm test
+        env:
+          PREPDRAW_REQUIRE_BROWSER: '1' # the runner has Google Chrome; without it, fail instead of skipping

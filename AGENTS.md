@@ -53,7 +53,8 @@ node tools/e2e/real-clock.js                            # 60-second timer in hea
 node tools/ui-dev/shoot.js                              # 84 screenshots in docs/screenshots/ (gitignored)
 ```
 
-Set `PREPDRAW_SKIP_BROWSER=1` to skip the tests that start Chrome.
+Set `PREPDRAW_SKIP_BROWSER=1` to skip the tests that start Chrome, `PREPDRAW_CHROME` to the path of a Chrome that is not
+in the usual place, and `PREPDRAW_REQUIRE_BROWSER=1` (the online checks do) to fail when there is no Chrome.
 
 ## Lessons
 
