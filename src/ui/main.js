@@ -8,7 +8,7 @@ import { cuesFrom, takeCues, view } from '../engine/clock.js';
 import { customPreset, getPreset, listPresets, ruleInfo } from '../engine/formats.js';
 import { BankError, drawTopics, mergeTopics, normalizeTags, parseTopics, readTopicFile, removeTopic, restoreTopic, topicId, topicKey } from '../engine/bank.js';
 import { newRoundId, roundAverage, setNotes, setScore, trend } from '../engine/ballot.js';
-import { MESSAGES, openStore } from '../engine/store.js';
+import { MESSAGES, PREFIX, openStore } from '../engine/store.js';
 import { exportFileName, toCSV, toJSON } from '../engine/export.js';
 import { STARTER, starterTags } from '../engine/starter.js';
 import { makeAnnouncer } from './announcer.js';
@@ -1904,6 +1904,8 @@ function wire() {
   window.addEventListener('pageshow', wake);
   document.addEventListener('resume', wake);
   window.addEventListener('storage', (e) => {
+    // Another tab saved settings or deleted everything: its choice is the newer one.
+    if (e.key === null || e.key === `${PREFIX}settings`) app.unsavedSettings = { seen: null, patch: {} };
     if (app.round && app.store.current.taken(e.key)) saveRound();
   });
   byId('deal').addEventListener('click', () => deal());

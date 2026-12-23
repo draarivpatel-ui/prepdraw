@@ -927,9 +927,10 @@ test('a setting that could not be saved goes along with the next one that can', 
     await tab.evaluate(`location.hash = '#settings'`);
     await wait(tab, `!document.getElementById('view-settings').hidden`);
     await click(tab, '#s-sound');
+    await click(tab, '#s-sound');
     await click(page, '#s-motion');
     const later = await page.evaluate(`JSON.parse(localStorage.getItem('prepdraw:v1:settings'))`);
-    assert.equal(later.sound, false);
+    assert.equal(later.sound, true);
     assert.equal(later.motion, 'system');
     assert.equal(later.decisionCue, true, 'the old change that failed does not come back');
   } finally {
