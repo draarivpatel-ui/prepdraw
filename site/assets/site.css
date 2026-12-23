@@ -600,6 +600,12 @@ details > summary:active {
   white-space: nowrap;
 }
 
+.tags .tag {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .tag[data-tone="demo"] {
   border-color: var(--color-caution);
   color: var(--color-caution);

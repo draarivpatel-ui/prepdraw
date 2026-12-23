@@ -1378,7 +1378,11 @@ test('when the picked tag is gone from the bank, the deal draws from what the li
       const found = [];
       for (let i = 0; i < 8; i += 1) {
         document.getElementById(i ? 'redeal' : 'deal').click();
-        while (document.querySelectorAll('.card:not(:disabled)').length < 5 || document.querySelector('#deal').offsetParent) await new Promise((ok) => setTimeout(ok, 20));
+        const until = Date.now() + 5000;
+        while (document.querySelectorAll('.card:not(:disabled)').length < 5 || document.querySelector('#deal').offsetParent) {
+          if (Date.now() > until) throw new Error('the deal did not finish');
+          await new Promise((ok) => setTimeout(ok, 20));
+        }
         await new Promise((ok) => setTimeout(ok, 20));
         for (const c of document.querySelectorAll('.card-text')) if (other.has(c.textContent)) found.push(c.textContent);
       }
@@ -1420,15 +1424,16 @@ test('on a narrow phone a long word, a long tag and the Topics form stay inside 
     return out;
   })()`;
   const { chrome, page } = await openRoom({ width: 320 });
+  const LONG_TAG = 'w'.repeat(32);
   const problems = [];
   try {
-    await page.evaluate(`document.getElementById('t-tags').value = 'averyverylongtagthatneverends'`);
+    await page.evaluate(`document.getElementById('t-tags').value = '${LONG_TAG}'`);
     await addTopics(page, [`Is https://example.org/${'made-up'.repeat(12).replaceAll('-', '')} an invented address?`], 1);
     problems.push(...(await page.evaluate(PAST_THE_EDGE)));
     await page.evaluate(`location.hash = '#round'`);
     await wait(page, `!document.getElementById('view-round').hidden`);
     await click(page, '#format-custom');
-    await page.evaluate(`(() => { const e = document.getElementById('c-draw'); e.value = '1'; e.dispatchEvent(new Event('change')); const s = document.getElementById('draw-from'); s.value = 'averyverylongtagthatneverends'; s.dispatchEvent(new Event('change')); })()`);
+    await page.evaluate(`(() => { const e = document.getElementById('c-draw'); e.value = '1'; e.dispatchEvent(new Event('change')); const s = document.getElementById('draw-from'); s.value = '${LONG_TAG}'; s.dispatchEvent(new Event('change')); })()`);
     problems.push(...(await page.evaluate(PAST_THE_EDGE)));
     await toSpeech(page);
     problems.push(...(await page.evaluate(PAST_THE_EDGE)));
