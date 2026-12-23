@@ -374,6 +374,15 @@ Clearing out recordings that belong to no round reads the recordings, then the r
 round that moves from one to the other in the meantime is always seen. Tests: `test/ui.test.js` and
 `test/recording.test.js`, the ones that start with "two tabs".
 
+**D43. Going back to a version from before the tabs had their own rounds can cost a recording.** Such a version reads
+only `prepdraw:v1:current`. When it starts, it takes the recording of an unfinished round kept under `current:` and a
+few letters for one that belongs to no round, and deletes it; the round itself and the log are not touched. A tab left
+open on the old version does not do this: it clears recordings out only when it starts, and once the new service worker
+is active (D32) every start gets the new version. (Discarding a round in such a tab does still delete its recording,
+even when a new tab has the round too.) So it needs the site to be put back to the old version. Nothing in the new code
+can stop the old code, so before doing that, finish or discard unfinished rounds with a recording, or download the
+recording.
+
 ## Owner decisions before launch (the owner, 2026-10-27 about 16:40 CDT)
 
 - Where it lives: https://aariv.me/prepdraw/ (yes).
