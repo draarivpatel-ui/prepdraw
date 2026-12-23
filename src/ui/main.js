@@ -6,7 +6,7 @@
 import formats from '../engine/formats-data.js';
 import { cuesFrom, takeCues, view } from '../engine/clock.js';
 import { customPreset, getPreset, listPresets, ruleInfo } from '../engine/formats.js';
-import { BankError, drawTopics, mergeTopics, normalizeTags, parseTopics, readTopicFile, removeTopic, topicId } from '../engine/bank.js';
+import { BankError, drawTopics, mergeTopics, normalizeTags, parseTopics, readTopicFile, removeTopic, restoreTopic, topicId } from '../engine/bank.js';
 import { newRoundId, roundAverage, setNotes, setScore, trend } from '../engine/ballot.js';
 import { MESSAGES, openStore } from '../engine/store.js';
 import { exportFileName, toCSV, toJSON } from '../engine/export.js';
@@ -1373,7 +1373,7 @@ function renderTopics() {
       const remove = el('button', { type: 'button', className: 'btn btn-quiet', textContent: 'Remove' });
       remove.setAttribute('aria-label', `Remove topic: ${t.text}`);
       remove.addEventListener('click', async () => {
-        const before = app.bank;
+        const at = app.bank.findIndex((x) => x.id === t.id);
         try {
           await saveBank(removeTopic(app.bank, t.id));
         } catch (e) {
@@ -1383,7 +1383,12 @@ function renderTopics() {
         renderTopics();
         byId('t-filter').focus();
         toast('Topic removed.', async () => {
-          await saveBank(before);
+          try {
+            await saveBank(restoreTopic(app.bank, t, at));
+          } catch (e) {
+            result([e && e.message ? e.message : 'That topic could not be put back. Reload the page and add it again.'], 'error');
+            return;
+          }
           renderTopics();
         });
       });

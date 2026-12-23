@@ -17,7 +17,7 @@ export const LIMITS = Object.freeze({
 
 export class BankError extends Error {
   /**
-   * @param {'too-big' | 'not-text' | 'empty' | 'bad-input'} code
+   * @param {'too-big' | 'not-text' | 'empty' | 'bad-input' | 'full'} code
    * @param {string} message
    */
   constructor(code, message) {
@@ -294,6 +294,20 @@ export function mergeTopics(bank, incoming) {
 /** Removes one topic by id. */
 export function removeTopic(bank, id) {
   return bank.filter((t) => t.id !== id);
+}
+
+/**
+ * Puts a removed topic back, at its old place when the bank is still that long. The rest of the bank stays as it is
+ * now; a topic added again by hand in the meantime is not doubled.
+ * @param {Topic[]} bank
+ * @param {Topic} topic
+ * @param {number} index where it was
+ */
+export function restoreTopic(bank, topic, index) {
+  const merged = mergeTopics(bank, [topic]);
+  if (merged.overLimit) throw new BankError('full', `Your topic bank is full at ${LIMITS.bankTopics} topics, so that topic could not be put back. Remove one and add it again.`);
+  if (merged.added) merged.bank.splice(index, 0, .../** @type {Topic[]} */ ([merged.bank.pop()]));
+  return merged.bank;
 }
 
 /**

@@ -12,6 +12,7 @@ import {
   parseTopics,
   readTopicFile,
   removeTopic,
+  restoreTopic,
   seededRandom,
   topicId,
   topicKey,
@@ -221,6 +222,19 @@ test('two different topics never share an id in the bank, and topics saved befor
 test('removeTopic takes one topic out by id', () => {
   const { topics } = parseTopics('One?\nTwo?');
   assert.deepEqual(removeTopic(topics, topics[0].id).map((t) => t.text), ['Two?']);
+});
+
+test('restoreTopic puts one topic back where it was and keeps everything added since', () => {
+  const { topics } = parseTopics('One?\nTwo?\nThree?', { tags: ['old'] });
+  const since = mergeTopics(removeTopic(topics, topics[1].id), parseTopics('Four?').topics).bank;
+  assert.deepEqual(restoreTopic(since, topics[1], 1).map((t) => t.text), ['One?', 'Two?', 'Three?', 'Four?']);
+  assert.deepEqual(restoreTopic(since.slice(0, 1), topics[2], 2).map((t) => t.text), ['One?', 'Three?'], 'a shorter bank takes it at the end');
+  const typedAgain = mergeTopics(since, parseTopics('two').topics).bank;
+  const back = restoreTopic(typedAgain, topics[1], 1);
+  assert.deepEqual(back.map((t) => t.text), ['One?', 'Three?', 'Four?', 'two'], 'added again by hand, it is not doubled');
+  assert.deepEqual(back[3].tags, ['old']);
+  const full = Array.from({ length: LIMITS.bankTopics }, (_, i) => ({ id: `x${i}`, text: `Full ${i}?`, tags: [] }));
+  assert.throws(() => restoreTopic(full, topics[1], 1), (e) => e instanceof BankError && e.code === 'full');
 });
 
 test('a draw deals distinct topics and is repeatable with a seed', () => {

@@ -835,3 +835,38 @@ test('Space starts and stops the speech after a mouse click on Full screen; from
     await chrome.close();
   }
 });
+
+/** Opens Topics, pastes the lines and adds them; `total` is how many topics the bank then has. */
+async function addTopics(page, lines, total) {
+  await page.evaluate(`location.hash = '#topics'`);
+  await wait(page, `!document.getElementById('view-topics').hidden`);
+  await page.evaluate(`document.getElementById('t-paste').value = ${JSON.stringify(lines.join('\n'))}`);
+  await click(page, '#t-add');
+  await wait(page, `document.querySelectorAll('#t-list li').length === ${total}`);
+}
+const listed = (page) => page.evaluate(`[...document.querySelectorAll('#t-list li div > span')].filter((e) => !e.className).map((e) => e.textContent)`);
+
+test('Undo of a removed topic brings that topic back and keeps the topics added in between', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  try {
+    await addTopics(page, ['Invented topic A?', 'Invented topic B?', 'Invented topic C?'], 3);
+    await click(page, '#t-list li:nth-child(2) button');
+    await wait(page, `document.querySelectorAll('#t-list li').length === 2 && !document.getElementById('toast').hidden`);
+    await addTopics(page, ['Invented topic D?'], 3);
+    await click(page, '#toast-undo');
+    await wait(page, `[...document.querySelectorAll('#t-list li')].some((li) => li.textContent.includes('Invented topic B?'))`);
+    assert.deepEqual(await listed(page), ['Invented topic A?', 'Invented topic B?', 'Invented topic C?', 'Invented topic D?']);
+    await reload(page);
+    assert.deepEqual((await listed(page)).sort(), ['Invented topic A?', 'Invented topic B?', 'Invented topic C?', 'Invented topic D?'], 'all four are saved');
+    // When the Undo cannot be saved, the screen says so and the bank stays as it is.
+    await click(page, '#t-list li:first-child button');
+    await wait(page, `document.querySelectorAll('#t-list li').length === 3 && !document.getElementById('toast').hidden`);
+    await page.evaluate(`IDBObjectStore.prototype.put = () => { throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); }`);
+    await click(page, '#toast-undo');
+    await wait(page, `document.getElementById('t-result').dataset.tone === 'error' && !document.getElementById('t-result').hidden`);
+    assert.equal((await listed(page)).length, 3);
+    assert.deepEqual(await pageErrors(page), []);
+  } finally {
+    await chrome.close();
+  }
+});
