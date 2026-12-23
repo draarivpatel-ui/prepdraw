@@ -24,6 +24,56 @@ function round(i, extra = {}) {
   });
 }
 
+/** A round in progress as the page saves it, small enough to read here. */
+const live = (id, startedAt, more = {}) => ({ v: 1, id, phase: 'prep', startedAt, timer: null, ...more });
+
+test('each tab keeps its own round in progress, and a reload brings back the one that tab had', async () => {
+  const storage = fakeLocalStorage();
+  const tabs = [fakeLocalStorage(), fakeLocalStorage()];
+  const open = (i) => openStore({ storage, session: tabs[i], indexedDB: null });
+  const one = await open(0);
+  const two = await open(1);
+  one.current.set(live('r1', '2027-01-05T10:00:00.000Z'));
+  two.current.set(live('r2', '2027-01-05T10:05:00.000Z'));
+  one.current.set(live('r1', '2027-01-05T10:00:00.000Z', { outline: 'typed after the other deal' }));
+  assert.equal((await open(0)).current.get().outline, 'typed after the other deal');
+  assert.equal((await open(1)).current.get().id, 'r2');
+  assert.deepEqual(one.current.ids().sort(), ['r1', 'r2']);
+  // A tab that ends its round leaves the other one alone, and so does a tab that never had one.
+  two.current.clear();
+  (await openStore({ storage, session: fakeLocalStorage(), indexedDB: null })).current.clear();
+  assert.equal((await open(0)).current.get().id, 'r1');
+  // Dealing again in one tab replaces that tab's round; nothing is left over.
+  one.current.set(live('r3', '2027-01-05T10:10:00.000Z'));
+  assert.deepEqual(one.current.ids(), ['r3']);
+  one.current.clear();
+  assert.deepEqual(one.current.ids(), []);
+});
+
+test('a new tab takes up the newest round left behind, and finished rounds are not brought back', async () => {
+  const storage = fakeLocalStorage();
+  const open = (session = fakeLocalStorage()) => openStore({ storage, session, indexedDB: null });
+  (await open()).current.set(live('r1', '2027-01-05T10:00:00.000Z'));
+  (await open()).current.set(live('r2', '2027-01-05T10:05:00.000Z'));
+  assert.equal((await open()).current.get(['r2']).id, 'r1', 'r2 is in the log already');
+  assert.deepEqual((await open()).current.ids(), ['r1'], 'and its saved copy is gone');
+  // The round moved to the new tab. A tab that still has it on screen is told, and saves its own copy again.
+  const session = fakeLocalStorage();
+  const still = await open(session);
+  still.current.set(live('r5', '2027-01-05T11:00:00.000Z', { outline: 'mine' }));
+  const slot = [...Array(storage.length).keys()].map((i) => storage.key(i)).find((k) => storage.getItem(k).includes('mine'));
+  assert.equal(still.current.taken(slot), false);
+  const newer = await open();
+  assert.equal(newer.current.get().id, 'r5');
+  assert.equal(still.current.taken(slot), true);
+  still.current.set(live('r5', '2027-01-05T11:00:00.000Z', { outline: 'mine, and more' }));
+  newer.current.clear();
+  assert.equal((await open(session)).current.get().outline, 'mine, and more', 'ending it in the new tab does not end it here');
+  // After Delete all there is nothing to save again.
+  await newer.wipeAll();
+  assert.equal(still.current.taken(slot), false);
+});
+
 test('with both backends the log lives in IndexedDB and settings in localStorage', async () => {
   const store = await openStore({ storage: fakeLocalStorage(), indexedDB: fakeIndexedDB() });
   assert.deepEqual({ ...store.status, problem: null }, { settings: 'localstorage', log: 'indexeddb', recordings: 'indexeddb', temporary: false, problem: null, merged: { rounds: 0, topics: 0, waiting: 0 }, mergeProblem: null });

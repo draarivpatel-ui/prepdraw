@@ -898,3 +898,72 @@ test('two tabs: removing a topic in one keeps the topics added in the other', { 
     await chrome.close();
   }
 });
+
+test('two tabs: each keeps its own round across a reload, and its outline, whatever the other tab does', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  const cards = `[...document.querySelectorAll('.card-text')].map((e) => e.textContent)`;
+  const type = (p, words) => p.evaluate(`(() => { const e = document.getElementById('o-answer'); e.value = ${JSON.stringify(words)}; e.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  try {
+    await click(page, '#empty-starter');
+    await wait(page, `!document.getElementById('deal').disabled`);
+    const tab = await openSecondTab(chrome);
+    await click(page, '#deal');
+    await wait(page, `document.querySelectorAll('.card:not(:disabled)').length === 5`);
+    const first = await page.evaluate(cards);
+    await click(tab, '#format-nsda-usx');
+    await click(tab, '#deal');
+    await wait(tab, `document.querySelectorAll('.card:not(:disabled)').length === 3`);
+    const second = await tab.evaluate(cards);
+    await reload(page);
+    assert.deepEqual(await page.evaluate(cards), first, 'the first tab has its own cards back');
+    await reload(tab);
+    assert.deepEqual(await tab.evaluate(cards), second, 'and so has the second');
+    await click(tab, '#change-format');
+    await tab.close();
+
+    // A third tab opens while the round is on screen here: it shows the same round, and pausing or abandoning it there
+    // takes nothing from this tab.
+    await click(page, '.card[data-index="0"]');
+    await wait(page, `!document.getElementById('screen-prep').hidden`);
+    await type(page, 'Yes, for two reasons');
+    const third = await openSecondTab(chrome);
+    assert.equal(await third.evaluate(`document.getElementById('o-answer').value`), 'Yes, for two reasons');
+    await type(page, 'Yes, for three reasons');
+    await click(third, '#prep-pause');
+    await reload(page);
+    assert.equal(await page.evaluate(`document.getElementById('o-answer').value`), 'Yes, for three reasons');
+    await click(third, '#prep-abandon');
+    await reload(page);
+    assert.equal(await page.evaluate(`document.getElementById('screen-prep').hidden`), false, 'the round is still here');
+    assert.deepEqual([...(await pageErrors(page)), ...(await pageErrors(third))], []);
+  } finally {
+    await chrome.close();
+  }
+});
+
+test('two tabs: a round waiting in this tab is still saved when another tab opens it and lets it go', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  try {
+    await click(page, '#empty-starter');
+    await wait(page, `!document.getElementById('deal').disabled`);
+    await click(page, '#deal');
+    await wait(page, `document.querySelectorAll('.card:not(:disabled)').length === 5`);
+    const tab = await openSecondTab(chrome);
+    await wait(tab, `!document.getElementById('screen-draw').hidden`);
+    await click(tab, '#change-format');
+    await wait(tab, `!document.getElementById('screen-setup').hidden`);
+    await reload(page);
+    assert.equal(await page.evaluate(`document.getElementById('screen-draw').hidden`), false, 'the cards are still on the table here');
+    // Delete all in the other tab removes every saved round, this tab's too.
+    await click(tab, '#wipe');
+    await wait(tab, `!document.getElementById('wipe-confirm').hidden`);
+    await click(tab, '#wipe-yes');
+    await wait(tab, `!document.getElementById('wipe-result').hidden && document.getElementById('wipe-result').textContent !== ''`, 15000);
+    assert.deepEqual(await tab.evaluate(`Object.keys(localStorage).filter((k) => k.startsWith('prepdraw:'))`), []);
+    await reload(page);
+    assert.equal(await page.evaluate(`document.getElementById('screen-setup').hidden`), false);
+    assert.deepEqual([...(await pageErrors(page)), ...(await pageErrors(tab))], []);
+  } finally {
+    await chrome.close();
+  }
+});

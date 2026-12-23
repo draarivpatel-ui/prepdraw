@@ -1111,6 +1111,7 @@ async function sweepRecordings() {
   try {
     const keep = new Set(app.rounds.map((r) => r.id));
     if (app.round && app.round.id) keep.add(app.round.id);
+    for (const id of app.store.current.ids()) keep.add(id); // rounds in other tabs
     const all = await app.store.recordings.list();
     for (const rec of all) if (!keep.has(rec.roundId)) await app.store.recordings.remove(rec.id);
     app.recordingIds = new Set(all.filter((rec) => keep.has(rec.roundId)).map((rec) => rec.roundId));
@@ -1817,6 +1818,9 @@ function wire() {
   window.addEventListener('focus', wake);
   window.addEventListener('pageshow', wake);
   document.addEventListener('resume', wake);
+  window.addEventListener('storage', (e) => {
+    if (app.round && app.store.current.taken(e.key)) saveRound();
+  });
   byId('deal').addEventListener('click', () => deal());
   byId('empty-starter').addEventListener('click', () => addStarter());
   byId('draw-from').addEventListener('change', () => {
@@ -1908,12 +1912,18 @@ function wire() {
 
 async function boot() {
   let storage = null;
+  let session = null;
   let idb = null;
   let cacheStorage = null;
   try {
     storage = window.localStorage;
   } catch {
     storage = null;
+  }
+  try {
+    session = window.sessionStorage;
+  } catch {
+    session = null;
   }
   try {
     idb = window.indexedDB || null;
@@ -1931,7 +1941,7 @@ async function boot() {
   } catch {
     storageManager = null;
   }
-  app.store = await openStore({ storage, indexedDB: idb, caches: cacheStorage, storageManager });
+  app.store = await openStore({ storage, session, indexedDB: idb, caches: cacheStorage, storageManager });
   app.settings = normalizeSettings(app.store.settings.get(DEFAULT_SETTINGS));
   applyLook();
   if (app.store.status.temporary) warn(MESSAGES.unavailable);
@@ -1943,7 +1953,7 @@ async function boot() {
   } catch (e) {
     warn(e && e.message ? e.message : MESSAGES.unavailable);
   }
-  app.round = R.restoreRound(app.store.current.get());
+  app.round = R.restoreRound(app.store.current.get(app.rounds.map((r) => r.id)));
   // A recording cannot carry on across a reload; what it kept up to then stays with the round.
   if (app.round && (app.round.recording === 'on' || app.round.recording === 'starting')) app.round = { ...app.round, recording: 'interrupted' };
   await sweepRecordings();

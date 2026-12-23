@@ -2,6 +2,8 @@
 //
 //   localStorage (small, synchronous, so it can be written while the page is closing)
 //     settings, and the round in progress (so a refresh in the middle of prep restores the round)
+//   sessionStorage (this tab only)
+//     which round in progress is this tab's, when there is more than one
 //   IndexedDB database "prepdraw" (larger, transactional)
 //     rounds       the log, one record per finished round
 //     topics       the topic bank
@@ -137,18 +139,23 @@ export function kvStore(storage) {
         throw wrap(e, 'remove that');
       }
     },
+    /** Every Prepdraw key stored now, without the prefix. */
+    keys() {
+      if (!backend) return [...memory.keys()].map((k) => k.slice(PREFIX.length));
+      const mine = [];
+      for (let i = 0; i < backend.length; i += 1) {
+        const k = backend.key(i);
+        if (k !== null && k.startsWith(PREFIX)) mine.push(k.slice(PREFIX.length));
+      }
+      return mine;
+    },
     /** Removes every Prepdraw key (and nothing else). */
     clearAll() {
       if (!backend) {
         memory.clear();
         return;
       }
-      const mine = [];
-      for (let i = 0; i < backend.length; i += 1) {
-        const k = backend.key(i);
-        if (k !== null && k.startsWith(PREFIX)) mine.push(k);
-      }
-      for (const k of mine) backend.removeItem(k);
+      for (const k of this.keys()) backend.removeItem(PREFIX + k);
     },
     /** Keys that held damaged text the last time they were read. */
     get damaged() {
@@ -491,19 +498,116 @@ export function keeper(manager) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// The round in progress
+
+/**
+ * The round in progress, saved on every change so a refresh can restore it. Each tab has its own, so two tabs never
+ * write over each other's: the first is kept under `current`, one dealt while that is taken under `current:` and a few
+ * random letters. Which of them is this tab's is noted in session storage, which a refresh keeps and no other tab sees.
+ * @param {ReturnType<typeof kvStore>} kv
+ * @param {ReturnType<typeof kvStore>} tab session storage
+ */
+function roundInProgress(kv, tab) {
+  const read = (slot) => {
+    const saved = kv.get(slot, null);
+    if (!saved || typeof saved !== 'object' || saved.v !== 1) return null;
+    if (saved.timer !== null && saved.timer !== undefined && !isTimer(saved.timer)) return null;
+    return saved;
+  };
+  const idOf = (round) => round.id ?? null;
+  const all = () =>
+    kv
+      .keys()
+      .filter((k) => k === 'current' || k.startsWith('current:'))
+      .map((slot) => ({ slot, round: read(slot) }))
+      .filter(({ round }) => round !== null);
+  /** This tab's slot, while it is empty or still holds this tab's round. */
+  const mine = () => {
+    const own = tab.get('round', null);
+    if (!own || typeof own.slot !== 'string') return null;
+    const there = read(own.slot);
+    return there && idOf(there) !== own.id ? null : { ...own, round: there };
+  };
+  const write = (slot, round) => {
+    kv.set(slot, round);
+    try {
+      tab.set('round', { slot, id: idOf(round) });
+    } catch {
+      // Without the note a refresh takes up the newest round instead of this one.
+    }
+  };
+  /** Removes a saved round that is no longer wanted; if the browser refuses, it is only skipped. */
+  const drop = (slot) => {
+    try {
+      kv.remove(slot);
+    } catch {
+      // It is looked at again on the next start.
+    }
+    return false;
+  };
+  const newSlot = () => `current:${Math.random().toString(36).slice(2, 10)}`;
+  return {
+    /**
+     * The round to go on with: this tab's own, or else the newest one saved, which moves to this tab.
+     * @param {string[]} [finished] ids of rounds in the log; a saved copy of one of those is removed
+     */
+    get(finished = []) {
+      const own = mine();
+      if (own && own.round && !finished.includes(own.round.id)) return own.round;
+      const [newest] = all().filter(({ slot, round }) => !finished.includes(round.id) || drop(slot)).sort((a, b) => (Date.parse(b.round.startedAt) || 0) - (Date.parse(a.round.startedAt) || 0));
+      if (!newest) return null;
+      try {
+        write(newSlot(), newest.round);
+        kv.remove(newest.slot);
+      } catch {
+        // No room for the move; the round stays where it is and is still used.
+      }
+      return newest.round;
+    },
+    /** @param {{v: 1, timer?: any} & Record<string, unknown>} round */
+    set(round) {
+      if (!round || typeof round !== 'object' || round.v !== 1) throw new StoreError('bad-input', 'A round in progress needs v: 1.');
+      const own = mine();
+      write(own ? own.slot : read('current') ? newSlot() : 'current', round);
+    },
+    /** Forgets this tab's round, and no other tab's. */
+    clear() {
+      const own = mine();
+      tab.remove('round');
+      if (own) kv.remove(own.slot);
+    },
+    /** The ids of every round in progress, in any tab. */
+    ids() {
+      return all().map(({ round }) => round.id);
+    },
+    /**
+     * True when another tab has just moved this tab's round to itself (see `get`), so this tab should save its own
+     * again. `key` is the key a `storage` event names. After "Delete all" the round is nowhere, and this is false.
+     * @param {string | null} key
+     */
+    taken(key) {
+      const own = tab.get('round', null);
+      return !!own && key === PREFIX + own.slot && !kv.keys().includes(own.slot) && this.ids().includes(own.id);
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // The store the app uses
 
 /**
  * @param {object} [options]
  * @param {Storage | null} [options.storage]     localStorage, or null
+ * @param {Storage | null} [options.session]     sessionStorage, or null
  * @param {IDBFactory | null} [options.indexedDB]
  * @param {CacheStorage | null} [options.caches]  for "Delete all" (the service worker's caches)
  * @param {any} [options.storageManager]          navigator.storage, for asking the browser to keep the data (D41)
  * @param {string} [options.dbName]
  * @param {number} [options.timeoutMs]
  */
-export async function openStore({ storage = null, indexedDB = null, caches = null, storageManager = null, dbName = DB_NAME, timeoutMs } = {}) {
+export async function openStore({ storage = null, session = null, indexedDB = null, caches = null, storageManager = null, dbName = DB_NAME, timeoutMs } = {}) {
   const kv = kvStore(storage);
+  const tab = kvStore(session);
   /** @type {IDBDatabase | null} */
   let db = null;
   let dbProblem = null;
@@ -589,23 +693,7 @@ export async function openStore({ storage = null, indexedDB = null, caches = nul
       },
     },
 
-    /** The round in progress, saved on every change so a refresh can restore it. */
-    current: {
-      get() {
-        const saved = kv.get('current', null);
-        if (!saved || typeof saved !== 'object' || saved.v !== 1) return null;
-        if (saved.timer !== null && saved.timer !== undefined && !isTimer(saved.timer)) return null;
-        return saved;
-      },
-      /** @param {{v: 1, timer?: any} & Record<string, unknown>} round */
-      set(round) {
-        if (!round || typeof round !== 'object' || round.v !== 1) throw new StoreError('bad-input', 'A round in progress needs v: 1.');
-        kv.set('current', round);
-      },
-      clear() {
-        kv.remove('current');
-      },
-    },
+    current: roundInProgress(kv, tab),
 
     rounds: {
       /** Saves a finished round (validated first). */
@@ -721,6 +809,7 @@ export async function openStore({ storage = null, indexedDB = null, caches = nul
       }
       try {
         kv.clearAll();
+        tab.clearAll();
       } catch {
         failed.push('settings');
       }
