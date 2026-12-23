@@ -1,0 +1,2 @@
+# Every checkout gets LF line ends, on Windows too. The tests and the build read the files as they are.
+* text=auto eol=lf
