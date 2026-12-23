@@ -1244,3 +1244,23 @@ test('two tabs: a copy with nothing in it that the log does not have is not brou
     await chrome.close();
   }
 });
+
+test('a 1-minute custom speech shows "1 minute to go" on the time card', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  try {
+    await click(page, '#empty-starter');
+    await click(page, '#format-custom');
+    await page.evaluate(`(() => { const e = document.getElementById('c-speech'); e.value = '1'; e.dispatchEvent(new Event('change')); })()`);
+    await wait(page, `!document.getElementById('deal').disabled`);
+    await click(page, '#deal');
+    await wait(page, `document.querySelectorAll('.card:not(:disabled)').length > 0`);
+    await click(page, '.card[data-index="0"]');
+    await wait(page, `!document.getElementById('screen-prep').hidden`);
+    await click(page, '#prep-finish');
+    await wait(page, `!document.getElementById('screen-speech').hidden`);
+    assert.equal(await text(page, 'timecard-big'), '1');
+    assert.equal(await text(page, 'timecard-small'), 'minute to go');
+  } finally {
+    await chrome.close();
+  }
+});

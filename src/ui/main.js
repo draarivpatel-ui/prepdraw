@@ -742,8 +742,9 @@ function renderTimecard(r) {
   byId('timecard-label').textContent = formats.practice.speechSignals.label;
   if (!last) {
     card.dataset.state = 'idle';
-    big.textContent = String(Math.round(r.preset.speechMaxSeconds / 60));
-    small.textContent = 'minutes to go';
+    const minutes = Math.round(r.preset.speechMaxSeconds / 60);
+    big.textContent = String(minutes);
+    small.textContent = minutes === 1 ? 'minute to go' : 'minutes to go';
     return;
   }
   const left = Math.round((r.speech.durationMs - last.atMs) / 1000);
