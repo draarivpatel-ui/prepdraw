@@ -2,7 +2,10 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
 import { browserSkip, findChrome, launchChrome } from '../tools/e2e/chrome.js';
+import { REPO_ROOT } from './helpers/formats.js';
 
 const only = (...paths) => (path) => paths.includes(path);
 const MAC = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -41,4 +44,11 @@ test('when Chrome stops in the middle of a test, every later command says so at 
   } finally {
     await chrome.close();
   }
+});
+
+test('the clock check ends with the reason when there is no Chrome', { timeout: 30000 }, () => {
+  const r = spawnSync(process.execPath, [join(REPO_ROOT, 'tools', 'e2e', 'real-clock.js')], { env: { ...process.env, PREPDRAW_CHROME: join(REPO_ROOT, 'no-chrome-here') }, encoding: 'utf8', timeout: 10000 });
+  assert.equal(r.signal, null, 'it ended by itself');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Google Chrome not found/);
 });

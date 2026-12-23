@@ -22,8 +22,9 @@ import { launchChrome, watchPage } from './chrome.js';
  */
 export async function realClockRun({ seconds = 60, toleranceMs = 100, log = () => {} } = {}) {
   const { out } = await build();
-  const server = await startServer({ root: out, port: 0 });
+  // Chrome first: when it is missing, a server already listening would keep this script from ending.
   const chrome = await launchChrome();
+  const server = await startServer({ root: out, port: 0 });
   try {
     const { page } = chrome;
     const watch = await watchPage(page);
