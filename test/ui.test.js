@@ -1253,6 +1253,37 @@ test('two tabs: when both save the same round, the second is kept beside the fir
   }
 });
 
+test('two tabs: opening the Log shows rounds saved in another tab and drops deleted ones', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  try {
+    const { tab } = await sameBallotTwice(chrome, page);
+    await typeNotes(page, 'First tab round.');
+    await saveRound(page);
+    await page.evaluate(`location.hash = '#round'`);
+    await wait(page, `!document.getElementById('view-round').hidden`);
+
+    await typeNotes(tab, 'Second tab round.');
+    await saveRound(tab);
+    await wait(tab, `document.querySelectorAll('#log-rows tr').length === 2`);
+
+    await page.evaluate(`location.hash = '#log'`);
+    await wait(page, `!document.getElementById('view-log').hidden && document.querySelectorAll('#log-rows tr').length === 2`);
+    assert.equal(await text(page, 'log-count'), '2 rounds, kept on this device.');
+
+    await click(tab, `#log-rows button[aria-label^="Delete the round"]`);
+    await wait(tab, `document.querySelectorAll('#log-rows tr').length === 1`);
+
+    await page.evaluate(`location.hash = '#round'`);
+    await wait(page, `!document.getElementById('view-round').hidden`);
+    await page.evaluate(`location.hash = '#log'`);
+    await wait(page, `!document.getElementById('view-log').hidden && document.querySelectorAll('#log-rows tr').length === 1`);
+    assert.equal(await text(page, 'log-count'), '1 round, kept on this device.');
+    assert.deepEqual([...(await pageErrors(page)), ...(await pageErrors(tab))], []);
+  } finally {
+    await chrome.close();
+  }
+});
+
 test('two tabs: a copy with nothing in it that the log does not have is not brought back, and saving it adds nothing', { skip, timeout: 60000 }, async () => {
   const { chrome, page } = await openRoom();
   try {

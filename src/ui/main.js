@@ -1517,7 +1517,16 @@ function askToKeep() {
   app.store.keep.ask().then(renderKeep, () => {});
 }
 
-function renderLog() {
+let logRenderToken = 0;
+
+async function renderLog() {
+  const token = ++logRenderToken;
+  try {
+    app.rounds = await app.store.rounds.list();
+  } catch (e) {
+    warn(e && e.message ? e.message : MESSAGES.unavailable);
+  }
+  if (token !== logRenderToken) return;
   const rounds = app.rounds;
   byId('log-count').textContent = rounds.length ? `${T.count(rounds.length, 'round')}, kept on this device.` : '';
   byId('log-empty').hidden = rounds.length > 0;
