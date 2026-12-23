@@ -160,6 +160,21 @@ test('when storage is full and another open tab holds the round, a new tab gives
   tabC.close();
 });
 
+test('when storage is full, a round dealt in another tab while this one starts is left alone too', async () => {
+  const broadcast = fakeBroadcast();
+  const round = live('r1', '2027-01-05T10:00:00.000Z', { outline: 'x'.repeat(200) });
+  const storage = fakeLocalStorage({ quotaChars: JSON.stringify(round).length + 100 });
+  const tabA = await openStore({ storage, session: fakeLocalStorage(), indexedDB: null, broadcast, broadcastWaitMs: 5 });
+  // Nothing was saved when this tab asked.
+  const starting = await openStore({ storage, session: fakeLocalStorage(), indexedDB: null, broadcast, broadcastWaitMs: 5 });
+  tabA.current.set(round);
+  await new Promise((ok) => setTimeout(ok));
+  assert.equal(starting.current.get(), null);
+  assert.equal(tabA.current.get().id, 'r1');
+  tabA.close();
+  starting.close();
+});
+
 test('with both backends the log lives in IndexedDB and settings in localStorage', async () => {
   const store = await openStore({ storage: fakeLocalStorage(), indexedDB: fakeIndexedDB() });
   assert.deepEqual({ ...store.status, problem: null }, { settings: 'localstorage', log: 'indexeddb', recordings: 'indexeddb', temporary: false, problem: null, merged: { rounds: 0, topics: 0, waiting: 0 }, mergeProblem: null });

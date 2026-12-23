@@ -564,6 +564,8 @@ function roundInProgress(kv, tab, channel = null) {
   const write = (slot, round) => {
     kv.set(slot, round);
     note(slot, round);
+    // For a tab that is starting right now: it may have asked before this round was here.
+    if (channel) send({ type: 'held', slot });
   };
   /** Removes a saved round that is no longer wanted; if the browser refuses, it is only skipped. */
   const drop = (slot) => {

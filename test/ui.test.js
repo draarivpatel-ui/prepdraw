@@ -1169,7 +1169,7 @@ test('two tabs: with storage full, a new tab leaves the round of the open tab al
   try {
     await toSpeech(page);
     const round = await page.evaluate(`JSON.parse(localStorage.getItem('prepdraw:v1:current')).id`);
-    // Fills the storage until less than half a round fits, so there is no room for a second copy.
+    // Fills the storage until a second copy of the round no longer fits.
     await page.evaluate(`(() => {
       const room = localStorage.getItem('prepdraw:v1:current').length / 2;
       let n = 0;
