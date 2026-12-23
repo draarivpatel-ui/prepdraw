@@ -1108,15 +1108,22 @@ function closeLogPlayer() {
   app.playing = null;
 }
 
-/** Recordings whose round is neither in the log nor in progress (a tab closed inside an Undo window) are removed. */
+/**
+ * Recordings whose round is neither in the log nor in progress (a tab closed inside an Undo window) are removed. Other
+ * tabs go on meanwhile, so the order matters: a round is in progress before it has a recording, and in the log before
+ * it stops being in progress. Read the recordings, then the rounds in progress, then the log, and none is missed.
+ */
 async function sweepRecordings() {
   if (!app.store.recordings || !app.roundsLoaded) return;
   try {
-    const keep = new Set(app.rounds.map((r) => r.id));
-    if (app.round && app.round.id) keep.add(app.round.id);
-    for (const id of app.store.current.ids()) keep.add(id); // rounds in other tabs
     const all = await app.store.recordings.list();
-    for (const rec of all) if (!keep.has(rec.roundId)) await app.store.recordings.remove(rec.id);
+    const keep = new Set([...app.rounds.map((r) => r.id), ...app.store.current.ids()]);
+    if (app.round && app.round.id) keep.add(app.round.id);
+    for (const { id, roundId } of all) {
+      if (keep.has(roundId)) continue;
+      if (await app.store.rounds.get(roundId)) keep.add(roundId);
+      else await app.store.recordings.remove(id);
+    }
     app.recordingIds = new Set(all.filter((rec) => keep.has(rec.roundId)).map((rec) => rec.roundId));
   } catch {
     // Leave them; the next start tries again.

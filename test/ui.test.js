@@ -996,3 +996,75 @@ test('two tabs: starting or abandoning in another tab does not delete the record
     await chrome.close();
   }
 });
+
+/** Every kept recording's id, read straight from the database. */
+const RECORDINGS = `new Promise((ok, fail) => { const r = indexedDB.open('prepdraw'); r.onerror = () => fail(r.error); r.onsuccess = () => { const q = r.result.transaction('recordings').objectStore('recordings').getAllKeys(); q.onsuccess = () => { r.result.close(); ok(q.result); }; }; })`;
+
+/** Keeps a made-up recording for a round, as an earlier speech would have left it. */
+const putRecording = (page, roundId) =>
+  page.evaluate(`(async () => {
+    const S = await import(new URL('../js/engine/store.js', location.href).href);
+    const s = await S.openStore({ storage: localStorage, indexedDB });
+    await s.recordings.put({ id: 'rec-${roundId}', roundId: '${roundId}', blob: new Blob(['made up'], { type: 'audio/webm' }), mime: 'audio/webm', durationMs: 1000 });
+    s.close();
+  })()`);
+
+/** From the Speak screen to the ballot. */
+async function toBallot(page) {
+  await click(page, '#speech-start');
+  await click(page, '#speech-stop');
+  await wait(page, `!document.getElementById('screen-ballot').hidden`);
+}
+
+test('two tabs: a round saved to the log while another tab is starting keeps its recording', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  try {
+    await toSpeech(page);
+    await toBallot(page);
+    const roundId = await page.evaluate(`JSON.parse(localStorage.getItem('prepdraw:v1:current')).id`);
+    await putRecording(page, roundId);
+    // The second tab has read the log and waits there, before it goes on starting.
+    const tab = await chrome.openPage();
+    await trapErrors(tab);
+    await tab.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => { const getAll = IDBObjectStore.prototype.getAll; let held = false; IDBObjectStore.prototype.getAll = function () {
+        if (this.name === 'rounds' && !held) { held = true; const tx = this.transaction; tx.addEventListener('complete', (e) => { if (window.__goOn) return; e.stopImmediatePropagation(); window.__goOn = () => tx.oncomplete(e); }); }
+        return getAll.apply(this, arguments);
+      }; })();`,
+    });
+    await tab.goto(`${srv.url}app/`);
+    await wait(tab, '!!window.__goOn');
+    await click(page, '#ballot-save');
+    await wait(page, `document.querySelectorAll('#log-rows tr').length === 1`);
+    await tab.evaluate('window.__goOn()');
+    await wait(tab, `document.documentElement.dataset.ready === 'true'`);
+    assert.deepEqual(await page.evaluate(RECORDINGS), [`rec-${roundId}`]);
+    assert.deepEqual([...(await pageErrors(page)), ...(await pageErrors(tab))], []);
+  } finally {
+    await chrome.close();
+  }
+});
+
+test('two tabs: a recording that begins while another tab is starting is kept', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  try {
+    // This page keeps the recordings busy, so the starting tab has asked for them and waits for the answer.
+    await page.evaluate(`new Promise((ok) => { const r = indexedDB.open('prepdraw'); r.onsuccess = () => {
+      const store = r.result.transaction('recordings', 'readwrite').objectStore('recordings');
+      const spin = () => { if (window.__late) store.put(window.__late); else store.get('none').onsuccess = spin; };
+      spin(); ok();
+    }; })`);
+    const tab = await chrome.openPage();
+    await trapErrors(tab);
+    await tab.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => { const getAll = IDBObjectStore.prototype.getAll; IDBObjectStore.prototype.getAll = function () { if (this.name === 'recordings') window.__asked = true; return getAll.apply(this, arguments); }; })();`,
+    });
+    await tab.goto(`${srv.url}app/`);
+    await wait(tab, 'window.__asked');
+    await page.evaluate(`(() => { localStorage.setItem('prepdraw:v1:current', JSON.stringify({ v: 1, id: 'late' })); window.__late = { id: 'rec-late', roundId: 'late', blob: new Blob(['made up']), mime: 'audio/webm', durationMs: 1 }; })()`);
+    await wait(tab, `document.documentElement.dataset.ready === 'true'`);
+    assert.deepEqual(await page.evaluate(RECORDINGS), ['rec-late']);
+  } finally {
+    await chrome.close();
+  }
+});
