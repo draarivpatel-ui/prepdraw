@@ -81,6 +81,20 @@ test('a new tab takes up the newest round left behind, and finished rounds are n
   assert.equal(still.current.taken(slot), false);
 });
 
+test('with no room to move a round to this tab, it is still the one this tab saves and lets go', async () => {
+  const old = JSON.stringify(live('r1', '2027-01-05T10:00:00.000Z', { outline: 'x'.repeat(200) }));
+  const storage = fakeLocalStorage({ quotaChars: old.length + 100 });
+  storage.setItem(`${PREFIX}current`, old);
+  const session = fakeLocalStorage();
+  const store = await openStore({ storage, session, indexedDB: null });
+  const round = store.current.get();
+  assert.equal(round.id, 'r1');
+  store.current.set({ ...round, phase: 'ballot' });
+  assert.equal((await openStore({ storage, session, indexedDB: null })).current.get().phase, 'ballot');
+  store.current.clear();
+  assert.equal((await openStore({ storage, session, indexedDB: null })).current.get(), null, 'a round that was let go stays gone');
+});
+
 test('with both backends the log lives in IndexedDB and settings in localStorage', async () => {
   const store = await openStore({ storage: fakeLocalStorage(), indexedDB: fakeIndexedDB() });
   assert.deepEqual({ ...store.status, problem: null }, { settings: 'localstorage', log: 'indexeddb', recordings: 'indexeddb', temporary: false, problem: null, merged: { rounds: 0, topics: 0, waiting: 0 }, mergeProblem: null });

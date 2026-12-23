@@ -533,13 +533,16 @@ function roundInProgress(kv, tab) {
     const there = read(own.slot);
     return there && idOf(there) !== own.id ? null : { ...own, round: there };
   };
-  const write = (slot, round) => {
-    kv.set(slot, round);
+  const note = (slot, round) => {
     try {
       tab.set('round', { slot, id: idOf(round) });
     } catch {
       // Without the note a refresh takes up the newest round instead of this one.
     }
+  };
+  const write = (slot, round) => {
+    kv.set(slot, round);
+    note(slot, round);
   };
   /** Removes a saved round that is no longer wanted; if the browser refuses, it is only skipped. */
   const drop = (slot) => {
@@ -563,10 +566,12 @@ function roundInProgress(kv, tab) {
       if (!newest) return null;
       try {
         write(newSlot(), newest.round);
-        kv.remove(newest.slot);
       } catch {
-        // No room for the move; the round stays where it is and is still used.
+        // No room for a second copy; the round stays where it is, and that place is this tab's from now on.
+        note(newest.slot, newest.round);
+        return newest.round;
       }
+      drop(newest.slot);
       return newest.round;
     },
     /** @param {{v: 1, timer?: any} & Record<string, unknown>} round */
