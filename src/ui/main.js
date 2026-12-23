@@ -1304,6 +1304,7 @@ function abandon(what) {
   app.decisionTicker = null;
   app.round = null;
   saveRound();
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
   renderRound();
   focusTitle('setup-title');
   toast(what === 'discard' ? 'Round discarded.' : 'Round abandoned.', async () => {

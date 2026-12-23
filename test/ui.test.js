@@ -1389,3 +1389,17 @@ test('when the picked tag is gone from the bank, the deal draws from what the li
     await chrome.close();
   }
 });
+
+test('abandoning a speech leaves full screen, as Stop does', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  try {
+    await toSpeech(page);
+    await mouseClick(page, '#speech-full');
+    await wait(page, '!!document.fullscreenElement');
+    await click(page, '#speech-abandon');
+    await wait(page, `!document.getElementById('screen-setup').hidden`);
+    await wait(page, '!document.fullscreenElement', 3000);
+  } finally {
+    await chrome.close();
+  }
+});
