@@ -1352,3 +1352,40 @@ test('part of a minute in the Custom numbers is rounded, so the round is as long
     await chrome.close();
   }
 });
+
+test('when the picked tag is gone from the bank, the deal draws from what the list shows', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  const from = () => page.evaluate(`document.getElementById('draw-from').selectedOptions[0].text`);
+  try {
+    await click(page, '#empty-starter');
+    await wait(page, `!document.getElementById('deal').disabled`);
+    await page.evaluate(`document.getElementById('t-tags').value = 'mine'`);
+    await addTopics(page, ['Is this the only one of mine?'], 41);
+    await page.evaluate(`location.hash = '#round'`);
+    await wait(page, `!document.getElementById('view-round').hidden`);
+    await page.evaluate(`(() => { const e = document.getElementById('draw-from'); e.value = 'mine'; e.dispatchEvent(new Event('change')); })()`);
+    assert.equal(await from(), 'Tagged mine, 1 topic');
+    await page.evaluate(`location.hash = '#topics'`);
+    await wait(page, `!document.getElementById('view-topics').hidden`);
+    await page.evaluate(`[...document.querySelectorAll('#t-list li')].find((l) => l.textContent.includes('only one of mine')).querySelector('button').click()`);
+    await wait(page, `document.querySelectorAll('#t-list li').length === 40`);
+    await page.evaluate(`location.hash = '#round'`);
+    await wait(page, `!document.getElementById('view-round').hidden`);
+    assert.match(await from(), /^Matched to the format: informative/);
+    const strays = await page.evaluate(`(async () => {
+      const { STARTER, starterTags } = await import(new URL('../js/engine/starter.js', location.href).href);
+      const other = new Set(STARTER.topics.filter((q) => !starterTags(q).includes('informative')).map((q) => q.text));
+      const found = [];
+      for (let i = 0; i < 8; i += 1) {
+        document.getElementById(i ? 'redeal' : 'deal').click();
+        while (document.querySelectorAll('.card:not(:disabled)').length < 5 || document.querySelector('#deal').offsetParent) await new Promise((ok) => setTimeout(ok, 20));
+        await new Promise((ok) => setTimeout(ok, 20));
+        for (const c of document.querySelectorAll('.card-text')) if (other.has(c.textContent)) found.push(c.textContent);
+      }
+      return found;
+    })()`);
+    assert.deepEqual(strays, []);
+  } finally {
+    await chrome.close();
+  }
+});

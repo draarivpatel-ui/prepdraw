@@ -363,7 +363,8 @@ function tagCounts() {
 function drawTags(preset) {
   const pick = app.settings.drawFrom;
   if (pick === 'all') return [];
-  if (pick && pick !== 'auto') return app.bank.some((t) => t.tags.includes(pick)) ? [pick] : [];
+  // A picked tag that no topic has any more counts as "auto", which is what the list then shows.
+  if (pick && pick !== 'auto' && app.bank.some((t) => t.tags.includes(pick))) return [pick];
   const natural = PRESET_TAG[preset.id];
   if (!natural) return [];
   const n = app.bank.filter((t) => t.tags.includes(natural)).length;
