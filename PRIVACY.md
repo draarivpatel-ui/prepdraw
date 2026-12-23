@@ -20,11 +20,14 @@ folder on its own address, so the practice room opens offline. It never reads yo
 | What | Where in the browser | When it goes |
 | --- | --- | --- |
 | Settings (theme, motion, sound, cues, milestones, the format you picked) | Local storage, `prepdraw:v1:settings` | Delete all, clearing the site's data, or the browser clearing it on its own (below) |
-| The round in progress (cards dealt, the topic, the clocks, your outline, your scores) | Local storage, `prepdraw:v1:current` | When you save or discard the round, Delete all, clearing the site's data, or the browser clearing it on its own |
+| The round in progress (cards dealt, the topic, the clocks, your outline, your scores) | Local storage, `prepdraw:v1:current` (with a few random letters after it when more than one tab has a round) | When you save or discard the round, Delete all, clearing the site's data, or the browser clearing it on its own |
 | Your log of rounds | The browser's database (IndexedDB), `prepdraw`, store `rounds` | Delete on a round, Delete all, clearing the site's data, or the browser clearing it on its own |
 | Your topic lists | IndexedDB `prepdraw`, store `topics` | Remove on a topic, Delete all, clearing the site's data, or the browser clearing it on its own |
 | Recordings of your speeches, only if you turn recording on (audio, kept with its round) | IndexedDB `prepdraw`, store `recordings` | Delete the recording, delete its round, discard the round, Delete all, clearing the site's data, or the browser clearing it on its own |
 | A copy of Prepdraw's own pages, styles, fonts and scripts | The browser's cache (Cache Storage), `prepdraw-` and a version | Delete all, a new version of Prepdraw, clearing the site's data, or the browser clearing it on its own |
+
+So that two open tabs do not mix up their rounds, each tab notes which round is its own (the round's key and random id)
+in session storage, `prepdraw:v1:round`, until the round ends or the tab is closed.
 
 When the browser will not open its database (some private windows), the log and topic lists are kept in local storage
 instead, and moved into the database the next time it opens. When the browser refuses local storage too, Prepdraw

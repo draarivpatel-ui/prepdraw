@@ -61,6 +61,9 @@ node tools/e2e/real-clock.js                            # a 60-second timer in h
 node tools/ui-dev/shoot.js                              # screenshots of every step in docs/screenshots/
 ```
 
+The browser tests look for Chrome at its usual place on a Mac and for `google-chrome` or `chromium` on Linux. If yours is
+somewhere else, set `PREPDRAW_CHROME` to its path. Without Chrome they are skipped.
+
 How the parts fit is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and why each choice was made in
 [docs/DECISIONS.md](docs/DECISIONS.md).
 
