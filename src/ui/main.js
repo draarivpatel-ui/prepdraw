@@ -1850,10 +1850,20 @@ function bindSettings() {
 
 function onKey(e) {
   if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+  // A key held down repeats, and each step moves the focus to the next button. Only a new press counts, or one long
+  // press on Finish prep would also start the speech and stop it.
+  if (e.repeat && (e.key === ' ' || e.key === 'Enter') && e.target instanceof Element && e.target.closest('button')) {
+    e.preventDefault();
+    return;
+  }
   if (typingInto(e.target, e.key)) return;
   if (app.view !== 'round' || app.busy) return;
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   const p = phase();
+  if (e.repeat) {
+    if (k === ' ' && (p === 'prep' || p === 'speech')) e.preventDefault();
+    return;
+  }
   let handled = true;
   if (p === 'setup' && k === 'd' && !byId('deal').disabled) deal();
   else if (p === 'draw' && /^[1-9]$/.test(k) && Number(k) <= app.round.cards.length) choose(Number(k) - 1);

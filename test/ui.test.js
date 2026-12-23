@@ -1297,3 +1297,37 @@ test('a 1-minute custom speech shows "1 minute to go" on the time card', { skip,
     await chrome.close();
   }
 });
+
+/** Holds a key down: one press, then the repeats the keyboard sends until it is let go. */
+async function hold(page, key, code, keyCode, text) {
+  const base = { key, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode };
+  for (let i = 0; i < 6; i += 1) await page.send('Input.dispatchKeyEvent', { type: 'keyDown', ...base, text, unmodifiedText: text, autoRepeat: i > 0 });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+}
+
+test('a key held down counts as one press: Finish prep does not run on into the speech and the ballot', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  const shown = () => page.evaluate(`[...document.querySelectorAll('[data-screen]')].find((s) => !s.hidden).dataset.screen`);
+  try {
+    await toSpeech(page);
+    await click(page, '#speech-abandon');
+    await click(page, '#deal');
+    await wait(page, `document.querySelectorAll('.card:not(:disabled)').length > 0`);
+    await click(page, '.card[data-index="0"]');
+    await wait(page, `!document.getElementById('screen-prep').hidden`);
+    await page.evaluate(`document.getElementById('prep-finish').focus()`);
+    await hold(page, 'Enter', 'Enter', 13, '\r');
+    assert.equal(await shown(), 'speech');
+    assert.equal(await page.evaluate(`document.getElementById('speech-start').hidden`), false, 'the speech has not started');
+    // Space with the focus on the page starts the speech, and only that.
+    await page.evaluate('document.activeElement.blur()');
+    await hold(page, ' ', 'Space', 32, ' ');
+    assert.equal(await shown(), 'speech');
+    assert.equal(await page.evaluate(`document.getElementById('speech-stop').hidden`), false, 'the speech is running');
+    await press(page, ' ');
+    assert.equal(await shown(), 'ballot', 'a new press stops it');
+    assert.deepEqual(await pageErrors(page), []);
+  } finally {
+    await chrome.close();
+  }
+});

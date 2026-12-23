@@ -33,6 +33,7 @@ body {
   line-height: var(--leading-body);
   caret-color: var(--color-accent);
   font-kerning: normal;
+  overflow-wrap: break-word;
 }
 
 ::selection {
@@ -500,6 +501,7 @@ input[type="file"]::file-selector-button:active {
 
 .field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2xs);
 }
 
@@ -875,6 +877,7 @@ details > summary:active {
 
 .deckside {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-md);
   position: sticky;
   top: var(--space-lg);
@@ -1499,6 +1502,7 @@ details > summary:active {
 
 .log-table td.topic {
   max-width: 28rem;
+  overflow-wrap: anywhere;
 }
 
 .log-table tr[data-new="true"] td {
@@ -1580,6 +1584,7 @@ details > summary:active {
 
 .panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-md);
   padding: var(--space-lg);
   border: var(--rule-hair) solid var(--color-rule);
