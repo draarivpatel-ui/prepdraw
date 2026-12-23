@@ -1517,18 +1517,29 @@ function askToKeep() {
   app.store.keep.ask().then(renderKeep, () => {});
 }
 
-let logRenderToken = 0;
+let logRead = 0;
+/** What the rows of the Log show: the rounds, and which of them have a recording. */
+const logRows = () => app.rounds.map((r) => `${r.id} ${app.recordingIds.has(r.id)}`).join();
 
-/** Draws the Log from what is stored now: another tab may have saved or deleted rounds and recordings. */
+/** Draws the Log at once, and again if another tab has saved or deleted rounds or recordings since. */
 async function renderLog() {
-  const token = ++logRenderToken;
+  drawLog();
+  const drawn = logRows();
+  const read = ++logRead;
   try {
-    app.rounds = await app.store.rounds.list();
-    if (app.store.recordings) app.recordingIds = new Set((await app.store.recordings.list()).map((rec) => rec.roundId));
+    const rounds = await app.store.rounds.list();
+    const recordings = app.store.recordings ? await app.store.recordings.list() : [];
+    if (read !== logRead) return;
+    app.rounds = rounds;
+    app.recordingIds = new Set(recordings.map((rec) => rec.roundId));
   } catch (e) {
     warn(e && e.message ? e.message : MESSAGES.unavailable);
+    return;
   }
-  if (token !== logRenderToken) return;
+  if (logRows() !== drawn) drawLog();
+}
+
+function drawLog() {
   const rounds = app.rounds;
   byId('log-count').textContent = rounds.length ? `${T.count(rounds.length, 'round')}, kept on this device.` : '';
   byId('log-empty').hidden = rounds.length > 0;

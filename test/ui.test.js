@@ -1255,6 +1255,27 @@ test('two tabs: when both save the same round, the second is kept beside the fir
   }
 });
 
+test('the Log shows its rounds at once, while storage has not answered yet', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  try {
+    await toSpeech(page);
+    await toBallot(page);
+    await saveRound(page);
+    await page.evaluate(`location.hash = '#round'`);
+    await reload(page);
+    await page.evaluate(`(() => { const getAll = IDBObjectStore.prototype.getAll; IDBObjectStore.prototype.getAll = function () {
+      this.transaction.addEventListener('complete', (e) => e.stopImmediatePropagation());
+      return getAll.apply(this, arguments);
+    }; })()`);
+    await page.evaluate(`location.hash = '#log'`);
+    await wait(page, `!document.getElementById('view-log').hidden`);
+    assert.equal(await page.evaluate(`document.querySelectorAll('#log-rows tr').length`), 1);
+    assert.equal(await text(page, 'log-count'), '1 round, kept on this device.');
+  } finally {
+    await chrome.close();
+  }
+});
+
 test('two tabs: opening the Log shows rounds saved in another tab and drops deleted ones', { skip, timeout: 60000 }, async () => {
   const { chrome, page } = await openRoom();
   try {
