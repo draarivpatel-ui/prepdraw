@@ -159,7 +159,13 @@ test('the CSV dates follow the reader\'s zone and "Against the limit" uses the l
   r.overtimeMs = 12600;
   const row = toCSV([r], cats, { timeZone: 'America/Chicago' }).slice(1).split('\r\n')[1];
   assert.ok(row.startsWith('2026-10-26 20:30,2026-10-27T01:30:00.000Z,'), row);
-  assert.ok(row.includes(',Over 7:00 by 0:12,'), row);
+  assert.ok(row.includes(',1790,432,12,Over 7:00 by 0:12,'), row);
+
+  const subSecond = demoRound(2);
+  subSecond.speechMs = 420600;
+  subSecond.overtimeMs = 600;
+  const subRow = toCSV([subSecond], cats, { timeZone: 'UTC' }).slice(1).split('\r\n')[1];
+  assert.ok(subRow.includes(',1790,420,0,Over 7:00 by under a second,'), subRow);
   assert.equal(localStamp('2026-10-27T01:30:00.000Z', { timeZone: 'UTC' }), '2026-10-27 01:30');
   assert.equal(localStamp('nonsense'), '');
 });
