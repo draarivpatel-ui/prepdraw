@@ -58,7 +58,7 @@ const DEFAULT_SETTINGS = Object.freeze({
 const app = {
   /** @type {any} */ store: null,
   /** @type {any} */ settings: { ...DEFAULT_SETTINGS },
-  /** @type {any} */ unsavedSettings: {},
+  /** @type {{seen: string | null, patch: any}} */ unsavedSettings: { seen: null, patch: {} },
   /** @type {any[]} */ bank: [],
   /** @type {any[]} */ rounds: [],
   /** @type {any} */ round: null,
@@ -92,13 +92,17 @@ function warn(message) {
 
 function saveSettings(patch) {
   app.settings = { ...app.settings, ...patch };
-  app.unsavedSettings = { ...app.unsavedSettings, ...patch };
+  let seen = null;
+  // A change that failed to save goes along with the next one, unless another tab or Delete all changed what is stored.
+  const kept = () => (seen !== null && seen === app.unsavedSettings.seen ? app.unsavedSettings.patch : {});
   try {
     // Keep this tab's controls local, but preserve choices saved by other tabs.
-    const stored = normalizeSettings(app.store.settings.get());
-    app.store.settings.set({ ...stored, ...app.unsavedSettings });
-    app.unsavedSettings = {};
+    const stored = app.store.settings.get();
+    seen = JSON.stringify(stored);
+    app.store.settings.set({ ...normalizeSettings(stored), ...kept(), ...patch });
+    app.unsavedSettings = { seen: null, patch: {} };
   } catch (e) {
+    app.unsavedSettings = { seen, patch: { ...kept(), ...patch } };
     warn(e && e.message ? e.message : MESSAGES.unavailable);
   }
 }
@@ -1673,7 +1677,7 @@ async function wipe() {
   app.recordingIds = new Set();
   app.highlight = '';
   app.settings = { ...DEFAULT_SETTINGS };
-  app.unsavedSettings = {};
+  app.unsavedSettings = { seen: null, patch: {} };
   applyLook();
   byId('format-list').dataset.built = 'false';
   renderOffline(workerGone ? 'removed' : app.offline);

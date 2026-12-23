@@ -918,6 +918,20 @@ test('a setting that could not be saved goes along with the next one that can', 
     const settings = await page.evaluate(`JSON.parse(localStorage.getItem('prepdraw:v1:settings'))`);
     assert.equal(settings.sound, true, 'the change that failed is saved too');
     assert.equal(settings.motion, 'reduce');
+
+    // Once another tab has saved, its choice is the newer one.
+    await page.evaluate(`Storage.prototype.setItem = () => { throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); }`);
+    await click(page, '#s-decision');
+    await page.evaluate(`Storage.prototype.setItem = window.realSetItem`);
+    const tab = await openSecondTab(chrome);
+    await tab.evaluate(`location.hash = '#settings'`);
+    await wait(tab, `!document.getElementById('view-settings').hidden`);
+    await click(tab, '#s-sound');
+    await click(page, '#s-motion');
+    const later = await page.evaluate(`JSON.parse(localStorage.getItem('prepdraw:v1:settings'))`);
+    assert.equal(later.sound, false);
+    assert.equal(later.motion, 'system');
+    assert.equal(later.decisionCue, true, 'the old change that failed does not come back');
   } finally {
     await chrome.close();
   }
