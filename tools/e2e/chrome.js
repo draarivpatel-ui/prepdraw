@@ -15,15 +15,24 @@ const MAC_CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome
 /** The names Chrome and Chromium go by on Linux. Google's own package comes first: Ubuntu lets it run its sandbox. */
 const COMMANDS = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'];
 
+function windowsChromePaths(env) {
+  const roots = [
+    env.PROGRAMFILES || env.ProgramFiles,
+    env['PROGRAMFILES(X86)'] || env['ProgramFiles(x86)'],
+    env.LOCALAPPDATA || env.LocalAppData,
+  ].filter(Boolean);
+  return roots.map((root) => join(root, 'Google', 'Chrome', 'Application', 'chrome.exe'));
+}
+
 /**
- * Where Chrome is: PREPDRAW_CHROME when it is set, else the Mac app, else the first of COMMANDS in a folder on PATH.
- * Null when there is none.
+ * Where Chrome is: PREPDRAW_CHROME when it is set, else the Mac app, else the usual Windows install locations,
+ * else the first of COMMANDS in a folder on PATH. Null when there is none.
  * @param {{env?: Record<string, string | undefined>, exists?: (path: string) => boolean}} [options]
  */
 export function findChrome({ env = process.env, exists = existsSync } = {}) {
   if (env.PREPDRAW_CHROME) return exists(env.PREPDRAW_CHROME) ? env.PREPDRAW_CHROME : null;
   const folders = (env.PATH || '').split(delimiter).filter(Boolean);
-  return [MAC_CHROME, ...COMMANDS.flatMap((name) => folders.map((folder) => join(folder, name)))].find((path) => exists(path)) || null;
+  return [MAC_CHROME, ...windowsChromePaths(env), ...COMMANDS.flatMap((name) => folders.map((folder) => join(folder, name)))].find((path) => exists(path)) || null;
 }
 
 export const CHROME_PATH = findChrome();

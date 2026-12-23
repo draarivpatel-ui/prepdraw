@@ -1,10 +1,10 @@
-// How the browser tests find Chrome (tools/e2e/chrome.js), on a Mac and on Linux, and when they may be skipped.
+// How the browser tests find Chrome (tools/e2e/chrome.js), on a Mac, Windows, and Linux, and when they may be skipped.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { browserSkip, findChrome, launchChrome } from '../tools/e2e/chrome.js';
 import { realClockRun } from '../tools/e2e/real-clock.js';
 import { REPO_ROOT } from './helpers/formats.js';
@@ -12,19 +12,34 @@ import { REPO_ROOT } from './helpers/formats.js';
 const only = (...paths) => (path) => paths.includes(path);
 const MAC = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
-test('Chrome is found at the Mac path and, on Linux, by its command name on PATH', () => {
-  const env = { PATH: '/usr/local/bin:/usr/bin' };
+test('Chrome is found at the Mac path, in Windows folders, and by command name on PATH', () => {
+  const env = { PATH: ['/usr/local/bin', '/usr/bin'].join(delimiter) };
   assert.equal(findChrome({ env, exists: only(MAC) }), MAC);
-  assert.equal(findChrome({ env, exists: only('/usr/bin/google-chrome') }), '/usr/bin/google-chrome');
-  assert.equal(findChrome({ env, exists: only('/usr/bin/chromium') }), '/usr/bin/chromium');
-  assert.equal(findChrome({ env, exists: only('/usr/local/bin/chromium', '/usr/bin/google-chrome') }), '/usr/bin/google-chrome', 'Google Chrome is preferred');
+  const googleChrome = join('/usr/bin', 'google-chrome');
+  const chromium = join('/usr/bin', 'chromium');
+  const localChromium = join('/usr/local/bin', 'chromium');
+  assert.equal(findChrome({ env, exists: only(googleChrome) }), googleChrome);
+  assert.equal(findChrome({ env, exists: only(chromium) }), chromium);
+  assert.equal(findChrome({ env, exists: only(localChromium, googleChrome) }), googleChrome, 'Google Chrome is preferred');
+  const winEnv = {
+    PROGRAMFILES: 'C:\\Program Files',
+    'PROGRAMFILES(X86)': 'C:\\Program Files (x86)',
+    LOCALAPPDATA: 'C:\\Users\\test\\AppData\\Local',
+  };
+  const winPf = join(winEnv.PROGRAMFILES, 'Google', 'Chrome', 'Application', 'chrome.exe');
+  const winX86 = join(winEnv['PROGRAMFILES(X86)'], 'Google', 'Chrome', 'Application', 'chrome.exe');
+  const winLocal = join(winEnv.LOCALAPPDATA, 'Google', 'Chrome', 'Application', 'chrome.exe');
+  assert.equal(findChrome({ env: winEnv, exists: only(winPf) }), winPf);
+  assert.equal(findChrome({ env: winEnv, exists: only(winX86) }), winX86);
+  assert.equal(findChrome({ env: winEnv, exists: only(winLocal) }), winLocal);
   assert.equal(findChrome({ env, exists: () => false }), null);
   assert.equal(findChrome({ env: {}, exists: () => false }), null, 'no PATH at all');
 });
 
 test('PREPDRAW_CHROME decides on its own, and a wrong path there is not replaced by another Chrome', () => {
-  assert.equal(findChrome({ env: { PREPDRAW_CHROME: '/opt/chrome', PATH: '/usr/bin' }, exists: only('/opt/chrome', '/usr/bin/google-chrome') }), '/opt/chrome');
-  assert.equal(findChrome({ env: { PREPDRAW_CHROME: '/opt/none', PATH: '/usr/bin' }, exists: only('/usr/bin/google-chrome') }), null);
+  const googleChrome = join('/usr/bin', 'google-chrome');
+  assert.equal(findChrome({ env: { PREPDRAW_CHROME: '/opt/chrome', PATH: '/usr/bin' }, exists: only('/opt/chrome', googleChrome) }), '/opt/chrome');
+  assert.equal(findChrome({ env: { PREPDRAW_CHROME: '/opt/none', PATH: '/usr/bin' }, exists: only(googleChrome) }), null);
 });
 
 test('a missing Chrome skips the browser tests, except where they are required', () => {

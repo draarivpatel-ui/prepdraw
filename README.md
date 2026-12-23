@@ -67,7 +67,7 @@ node tools/ui-dev/shoot.js
 In order, they run every test (the browser tests need Google Chrome), read the source for any network call, run a
 60-second timer in headless Chrome that must end within 100 ms, and save screenshots of every step in `docs/screenshots/`.
 
-The browser tests look for Chrome at its usual place on a Mac and for `google-chrome` or `chromium` on Linux. If yours is
+The browser tests look for Chrome at its usual place on a Mac or Windows and for `google-chrome` or `chromium` on Linux. If yours is
 somewhere else, set `PREPDRAW_CHROME` to its path. Without Chrome they are skipped.
 
 How the parts fit is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and why each choice was made in
