@@ -42,6 +42,8 @@ export class StoreError extends Error {
 
 export const MESSAGES = Object.freeze({
   quota: 'This device is out of storage space for Prepdraw. Your saved rounds are safe. Export the log, then delete old recordings or rounds to make room.',
+  quotaNoDatabase: 'This browser has no storage space left for Prepdraw. Your saved rounds are safe. Export the log, then delete old rounds or topics to make room.',
+  quotaSmall: 'This browser has no storage space left for your settings and the round in progress, so a reload would lose your latest changes. Your saved rounds are safe. Keep this page open until the round you are on is saved.',
   unavailable: 'This browser is not letting Prepdraw save anything, so rounds will be lost when you close the page. Private windows often do this; open Prepdraw in a normal window to keep your log.',
   mergeWaiting: 'Some rounds or topics saved while the browser\'s database was closed could not be moved into it yet. They are still kept, and Prepdraw tries again each time it opens. Free some space on this device if this stays.',
 });
@@ -56,9 +58,9 @@ export function isQuotaError(e) {
   return e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014;
 }
 
-function wrap(e, what) {
+function wrap(e, what, full = MESSAGES.quota) {
   if (e instanceof StoreError) return e;
-  if (isQuotaError(e)) return new StoreError('quota', MESSAGES.quota, e);
+  if (isQuotaError(e)) return new StoreError('quota', full, e);
   return new StoreError('unavailable', `Prepdraw could not ${what}. ${MESSAGES.unavailable}`, e);
 }
 
@@ -93,6 +95,8 @@ export function kvStore(storage) {
 
   return {
     persistent: backend !== null,
+    /** What to say when this storage is full. It depends on what is kept here, which openStore knows. */
+    fullMessage: MESSAGES.quotaNoDatabase,
     /** @param {string} key @param {any} fallback */
     get(key, fallback = null) {
       let text;
@@ -124,7 +128,7 @@ export function kvStore(storage) {
         }
         backend.setItem(PREFIX + key, text);
       } catch (e) {
-        throw wrap(e, 'save that');
+        throw wrap(e, 'save that', this.fullMessage);
       }
     },
     /** @param {string} key */
@@ -626,6 +630,7 @@ export async function openStore({ storage = null, session = null, indexedDB = nu
   const merged = { rounds: 0, topics: 0, waiting: 0 };
   let mergeProblem = null;
   if (db) {
+    kv.fullMessage = MESSAGES.quotaSmall;
     for (const t of TABLES) tables[t] = idbTable(db, t);
     logWhere = 'indexeddb';
     if (kv.persistent) {

@@ -226,6 +226,28 @@ test('with no storage at all everything works for this visit and status says it 
   assert.deepEqual(store.settings.get(), { a: 1 });
 });
 
+test('the storage-full message names only what is kept in the storage that is full, and following it makes room', async () => {
+  // No database: the log and the topics share local storage, and there are no recordings to delete.
+  const shared = { storage: fakeLocalStorage({ quotaChars: 3000 }), indexedDB: null };
+  const store = await openStore(shared);
+  await store.topics.update(() => parseTopics(Array.from({ length: 20 }, (_, i) => `Invented question number ${i}?`).join('\n')).topics);
+  let full = null;
+  for (let i = 1; i <= 20 && !full; i += 1) await store.rounds.add(round(i)).catch((e) => (full = e));
+  assert.equal(full.code, 'quota');
+  assert.doesNotMatch(full.message, /recording/i);
+  assert.match(full.message, /delete old rounds or topics/);
+  await store.topics.update((rows) => rows.slice(0, 1));
+  await store.rounds.add(round(19));
+
+  // With the database open, local storage holds only the settings and the round in progress: deleting rounds or
+  // recordings, which are in the database, would free nothing there.
+  const both = await openStore({ storage: fakeLocalStorage({ quotaChars: 200 }), indexedDB: fakeIndexedDB() });
+  const small = (e) => e.code === 'quota' && !/delete/i.test(e.message) && /settings and the round in progress/.test(e.message);
+  assert.throws(() => both.settings.set({ theme: 'x'.repeat(1000) }), small);
+  assert.throws(() => both.current.set({ v: 1, id: 'r1', notes: 'x'.repeat(1000) }), small);
+  await both.rounds.add(round(1));
+});
+
 test('a full localStorage keeps the old settings and reports the quota', async () => {
   const storage = fakeLocalStorage({ quotaChars: 400 });
   const store = await openStore({ storage, indexedDB: fakeIndexedDB() });
