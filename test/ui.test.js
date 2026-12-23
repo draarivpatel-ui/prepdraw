@@ -880,6 +880,31 @@ async function openSecondTab(chrome) {
   return tab;
 }
 
+test('two tabs: changing one setting keeps the choices saved in the other tab', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  try {
+    const tab = await openSecondTab(chrome);
+    for (const p of [page, tab]) {
+      await p.evaluate(`location.hash = '#settings'`);
+      await wait(p, `!document.getElementById('view-settings').hidden`);
+    }
+    await click(page, '#s-sound');
+    await click(tab, '#s-motion');
+    const settings = await page.evaluate(`JSON.parse(localStorage.getItem('prepdraw:v1:settings'))`);
+    assert.equal(settings.sound, true, 'the second tab kept sound on');
+    assert.equal(settings.motion, 'reduce');
+
+    // Save again from the first tab without reloading its older copy.
+    await click(page, '#s-sound');
+    assert.deepEqual([...(await pageErrors(page)), ...(await pageErrors(tab))], []);
+    await reload(tab);
+    assert.equal(await tab.evaluate(`document.getElementById('s-sound').checked`), false);
+    assert.equal(await tab.evaluate(`document.getElementById('s-motion').checked`), true, 'the first tab kept less motion on');
+  } finally {
+    await chrome.close();
+  }
+});
+
 test('two tabs: removing a topic in one keeps the topics added in the other', { skip, timeout: 60000 }, async () => {
   const { chrome, page } = await openRoom();
   try {

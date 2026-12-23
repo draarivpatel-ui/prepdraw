@@ -92,7 +92,9 @@ function warn(message) {
 function saveSettings(patch) {
   app.settings = { ...app.settings, ...patch };
   try {
-    app.store.settings.set(app.settings);
+    // Keep this tab's controls local, but preserve choices saved by other tabs.
+    const stored = normalizeSettings(app.store.settings.get());
+    app.store.settings.set({ ...stored, ...patch });
   } catch (e) {
     warn(e && e.message ? e.message : MESSAGES.unavailable);
   }
