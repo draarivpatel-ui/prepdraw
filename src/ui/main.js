@@ -58,6 +58,7 @@ const DEFAULT_SETTINGS = Object.freeze({
 const app = {
   /** @type {any} */ store: null,
   /** @type {any} */ settings: { ...DEFAULT_SETTINGS },
+  /** @type {any} */ unsavedSettings: {},
   /** @type {any[]} */ bank: [],
   /** @type {any[]} */ rounds: [],
   /** @type {any} */ round: null,
@@ -91,10 +92,12 @@ function warn(message) {
 
 function saveSettings(patch) {
   app.settings = { ...app.settings, ...patch };
+  app.unsavedSettings = { ...app.unsavedSettings, ...patch };
   try {
     // Keep this tab's controls local, but preserve choices saved by other tabs.
     const stored = normalizeSettings(app.store.settings.get());
-    app.store.settings.set({ ...stored, ...patch });
+    app.store.settings.set({ ...stored, ...app.unsavedSettings });
+    app.unsavedSettings = {};
   } catch (e) {
     warn(e && e.message ? e.message : MESSAGES.unavailable);
   }
@@ -1670,6 +1673,7 @@ async function wipe() {
   app.recordingIds = new Set();
   app.highlight = '';
   app.settings = { ...DEFAULT_SETTINGS };
+  app.unsavedSettings = {};
   applyLook();
   byId('format-list').dataset.built = 'false';
   renderOffline(workerGone ? 'removed' : app.offline);
