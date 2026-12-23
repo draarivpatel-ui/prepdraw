@@ -1403,3 +1403,44 @@ test('abandoning a speech leaves full screen, as Stop does', { skip, timeout: 60
     await chrome.close();
   }
 });
+
+test('on a narrow phone a long word, a long tag and the Topics form stay inside the screen', { skip, timeout: 60000 }, async () => {
+  // Every box and every line of text that ends past the edge of the screen, or of the Add topics panel.
+  const PAST_THE_EDGE = `(() => {
+    const out = [];
+    const view = document.querySelector('[data-view]:not([hidden])');
+    const panel = view.querySelector('.panel');
+    for (const e of view.querySelectorAll('*')) {
+      if (e.getClientRects().length === 0 || e.closest('.visually-hidden')) continue;
+      const rects = [e.getBoundingClientRect()];
+      for (const n of e.childNodes) if (n.nodeType === 3 && n.textContent.trim()) { const r = document.createRange(); r.selectNodeContents(n); rects.push(...r.getClientRects()); }
+      const edge = panel && panel !== e && panel.contains(e) ? panel.getBoundingClientRect().right : document.documentElement.clientWidth;
+      if (rects.some((r) => r.right > edge + 1)) out.push(view.id + ' ' + e.tagName.toLowerCase() + (e.id ? '#' + e.id : '.' + e.className));
+    }
+    return out;
+  })()`;
+  const { chrome, page } = await openRoom({ width: 320 });
+  const problems = [];
+  try {
+    await page.evaluate(`document.getElementById('t-tags').value = 'averyverylongtagthatneverends'`);
+    await addTopics(page, [`Is https://example.org/${'made-up'.repeat(12).replaceAll('-', '')} an invented address?`], 1);
+    problems.push(...(await page.evaluate(PAST_THE_EDGE)));
+    await page.evaluate(`location.hash = '#round'`);
+    await wait(page, `!document.getElementById('view-round').hidden`);
+    await click(page, '#format-custom');
+    await page.evaluate(`(() => { const e = document.getElementById('c-draw'); e.value = '1'; e.dispatchEvent(new Event('change')); const s = document.getElementById('draw-from'); s.value = 'averyverylongtagthatneverends'; s.dispatchEvent(new Event('change')); })()`);
+    problems.push(...(await page.evaluate(PAST_THE_EDGE)));
+    await toSpeech(page);
+    problems.push(...(await page.evaluate(PAST_THE_EDGE)));
+    await click(page, '#speech-start');
+    await click(page, '#speech-stop');
+    problems.push(...(await page.evaluate(PAST_THE_EDGE)));
+    await page.evaluate(`(() => { const e = document.getElementById('b-notes'); e.value = 'n'.repeat(90); e.dispatchEvent(new Event('input')); })()`);
+    await click(page, '#ballot-save');
+    await wait(page, `document.querySelectorAll('#log-rows tr').length === 1`);
+    problems.push(...(await page.evaluate(PAST_THE_EDGE)));
+    assert.deepEqual(problems, []);
+  } finally {
+    await chrome.close();
+  }
+});

@@ -768,6 +768,7 @@ details > summary:active {
 }
 
 .screen-head p {
+  min-width: 0;
   color: var(--color-muted);
 }
 
