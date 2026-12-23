@@ -261,6 +261,13 @@ export async function launchChrome({ width = 1280, height = 900, extraArgs = [],
 }
 
 /**
+ * True for the line Chrome logs for each name in the Permissions-Policy header that this build does not know (Chrome on
+ * Linux has no bluetooth, for one). The name is ignored and the rest of the header still applies, so it is no error.
+ * @param {string} text
+ */
+const unknownFeature = (text) => /^Error with Permissions-Policy header: Unrecognized feature: '[\w-]+'\.$/.test(text);
+
+/**
  * Collects console errors, uncaught exceptions, CSP violations and every request a page makes.
  * @param {Awaited<ReturnType<typeof launchChrome>>['page']} page
  */
@@ -271,7 +278,7 @@ export async function watchPage(page) {
   page.on((msg) => {
     if (msg.method === 'Runtime.exceptionThrown') errors.push(`exception: ${msg.params.exceptionDetails.exception?.description || msg.params.exceptionDetails.text}`);
     if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') errors.push(`console.error: ${msg.params.args.map((a) => a.value ?? a.description).join(' ')}`);
-    if (msg.method === 'Log.entryAdded' && (msg.params.entry.level === 'error' || msg.params.entry.source === 'security')) errors.push(`log: ${msg.params.entry.text}`);
+    if (msg.method === 'Log.entryAdded' && (msg.params.entry.level === 'error' || msg.params.entry.source === 'security') && !unknownFeature(msg.params.entry.text)) errors.push(`log: ${msg.params.entry.text}`);
     if (msg.method === 'Network.requestWillBeSent') requests.push(msg.params.request.url);
   });
   return { errors, requests };
