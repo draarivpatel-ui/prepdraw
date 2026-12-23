@@ -1068,3 +1068,93 @@ test('two tabs: a recording that begins while another tab is starting is kept', 
     await chrome.close();
   }
 });
+
+const notesIn = (page) => page.evaluate(`document.getElementById('b-notes').value`);
+const typeNotes = (page, words) => page.evaluate(`(() => { const e = document.getElementById('b-notes'); e.value = ${JSON.stringify(words)}; e.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+const saveRound = async (page) => {
+  await click(page, '#ballot-save');
+  await wait(page, `!document.getElementById('view-log').hidden`);
+};
+/** What the log holds, read straight from the database. */
+const LOGGED = `new Promise((ok, fail) => { const r = indexedDB.open('prepdraw'); r.onerror = () => fail(r.error); r.onsuccess = () => { const q = r.result.transaction('rounds').objectStore('rounds').getAll(); q.onsuccess = () => { r.result.close(); ok(q.result.map(({ id, notes }) => ({ id, notes }))); }; }; })`;
+
+/** One round with a recording, on the ballot in two tabs, with the notes 'Shared.' in both. */
+async function sameBallotTwice(chrome, page) {
+  await toSpeech(page);
+  await toBallot(page);
+  await typeNotes(page, 'Shared.');
+  const roundId = await page.evaluate(`(() => { const k = 'prepdraw:v1:current'; const r = JSON.parse(localStorage.getItem(k)); r.recording = 'saved'; localStorage.setItem(k, JSON.stringify(r)); return r.id; })()`);
+  await putRecording(page, roundId);
+  await reload(page);
+  const tab = await openSecondTab(chrome);
+  assert.equal(await notesIn(tab), 'Shared.');
+  await wait(page, `Object.keys(localStorage).filter((k) => k.startsWith('prepdraw:v1:current')).length === 2`);
+  return { tab, roundId };
+}
+
+test('two tabs: notes typed on a round that another tab has saved come back after a reload, and saving them keeps both', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  try {
+    const { tab, roundId } = await sameBallotTwice(chrome, page);
+    await typeNotes(page, 'Typed in the first tab.');
+    await typeNotes(tab, 'Typed in the second tab.');
+    await saveRound(tab);
+    await reload(page);
+    assert.equal(await page.evaluate(`document.getElementById('screen-ballot').hidden`), false, 'the ballot is back');
+    assert.equal(await notesIn(page), 'Typed in the first tab.');
+    assert.equal(await text(page, 'toast-text'), 'This round is already in the Log, but this copy is different. Saving it keeps both.');
+    await saveRound(page);
+    const logged = await page.evaluate(LOGGED);
+    assert.deepEqual(logged.map((r) => r.notes).sort(), ['Typed in the first tab.', 'Typed in the second tab.']);
+    assert.equal(logged.find((r) => r.id === roundId).notes, 'Typed in the second tab.', 'the round saved first is as it was');
+    assert.deepEqual(await page.evaluate(RECORDINGS), logged.map((r) => `rec-${r.id}`).sort(), 'and each has the recording');
+    assert.equal(await page.evaluate(`[...document.querySelectorAll('#log-rows button')].filter((b) => b.textContent === 'Listen').length`), 2);
+    await reload(page);
+    assert.equal(await page.evaluate(`document.querySelectorAll('#log-rows tr').length`), 2);
+    assert.deepEqual([...(await pageErrors(page)), ...(await pageErrors(tab))], []);
+  } finally {
+    await chrome.close();
+  }
+});
+
+test('two tabs: when both save the same round, the second is kept beside the first and says so', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  try {
+    const { tab } = await sameBallotTwice(chrome, page);
+    await typeNotes(tab, 'Typed in the second tab.');
+    await saveRound(tab);
+    await typeNotes(page, 'Typed in the first tab.');
+    await saveRound(page);
+    assert.deepEqual((await page.evaluate(LOGGED)).map((r) => r.notes).sort(), ['Typed in the first tab.', 'Typed in the second tab.']);
+    assert.equal(await text(page, 'toast-text'), 'Another tab had already saved this round, so the Log now has both copies.');
+    assert.equal(await page.evaluate(`document.querySelectorAll('#log-rows tr').length`), 2, 'both are on screen');
+    assert.deepEqual([...(await pageErrors(page)), ...(await pageErrors(tab))], []);
+  } finally {
+    await chrome.close();
+  }
+});
+
+test('two tabs: a copy with nothing in it that the log does not have is not brought back, and saving it adds nothing', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  try {
+    const { tab, roundId } = await sameBallotTwice(chrome, page);
+    await saveRound(tab);
+    await saveRound(page);
+    assert.deepEqual(await page.evaluate(LOGGED), [{ id: roundId, notes: 'Shared.' }], 'the same round twice is one entry');
+    await click(page, `[data-nav="round"]`);
+    await click(page, '#deal');
+    await wait(page, `document.querySelectorAll('.card:not(:disabled)').length > 0`);
+    const third = await openSecondTab(chrome);
+    await wait(page, `Object.keys(localStorage).filter((k) => k.startsWith('prepdraw:v1:current')).length === 2`);
+    await click(third, '.card[data-index="0"]');
+    await wait(third, `!document.getElementById('screen-prep').hidden`);
+    await click(third, '#prep-finish');
+    await toBallot(third);
+    await saveRound(third);
+    await reload(page);
+    assert.equal(await page.evaluate(`document.getElementById('screen-setup').hidden`), false, 'cards nobody chose from are let go');
+    assert.deepEqual(await page.evaluate(`Object.keys(localStorage).filter((k) => k.startsWith('prepdraw:v1:current'))`), []);
+  } finally {
+    await chrome.close();
+  }
+});

@@ -166,7 +166,7 @@ function cueTone(kind) {
   if (app.settings.sound) sound.tone(kind);
 }
 
-function toast(text, undo = null) {
+function toast(text, undo = null, ms = undo ? 8000 : 4000) {
   const t = byId('toast');
   byId('toast-text').textContent = text;
   byId('toast-undo').hidden = !undo;
@@ -176,7 +176,7 @@ function toast(text, undo = null) {
   app.toastTimer = setTimeout(() => {
     t.hidden = true;
     app.undo = null;
-  }, undo ? 8000 : 4000);
+  }, ms);
 }
 
 // Routing --------------------------------------------------------------------------------------------------------
@@ -894,11 +894,19 @@ function renderRecLine() {
 async function beginRecording() {
   const r = app.round;
   if (!app.settings.record || recordingBlocked() || !r || r.phase !== 'speech' || typeof r.id !== 'string') return;
-  const roundId = r.id;
-  const id = recordingKey(roundId);
+  let roundId = r.id;
   const startedAt = now();
   const mine = () => !!app.round && app.round.id === roundId && app.round.phase === 'speech' && app.round.speech.status === 'running';
   setRecording('starting');
+  // A recording is kept under its round's id. When another tab has this round too, or has saved it, this speech gets an
+  // id of its own, so neither recording replaces the other.
+  if (app.store.current.shared(roundId) || (await app.store.rounds.get(roundId).catch(() => null))) {
+    if (!mine()) return;
+    roundId = newRoundId();
+    app.round = { ...app.round, id: roundId };
+    saveRound();
+  }
+  const id = recordingKey(roundId);
   /** @type {{blob: Blob, partial: boolean} | null} */
   let latest = null;
   /** @type {Promise<void> | null} */
@@ -1002,6 +1010,19 @@ async function getRecording(roundId) {
     return await app.store.recordings.get(recordingKey(roundId));
   } catch {
     return null;
+  }
+}
+
+/** Gives a round saved under a new id the recording it had, and leaves the first where it is. */
+async function copyRecording(round, newId) {
+  if (!round.recording || round.recording === 'off') return;
+  const rec = await getRecording(round.id);
+  if (!rec) return;
+  try {
+    await app.store.recordings.put({ ...rec, id: recordingKey(newId), roundId: newId });
+    app.recordingIds.add(newId);
+  } catch {
+    warn('Your round is saved, but its recording could not be copied to it. The recording is still in the Log, with the copy another tab saved.');
   }
 }
 
@@ -1198,6 +1219,29 @@ function renderBallot() {
   renderBallotRecording();
 }
 
+const sameRecord = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * True when the log has this round and the saved copy holds nothing typed, spoken or scored that the log does not. A
+ * round can be open in two tabs, so one of them may have more in it than the one that was saved.
+ * @param {any} saved a round in progress
+ */
+function finished(saved) {
+  const logged = app.rounds.find((r) => r.id === saved.id);
+  if (!logged) return false;
+  const copy = R.restoreRound(saved);
+  if (!copy) return true;
+  if (copy.phase !== 'ballot') {
+    const { answer, points, sources } = copy.outline;
+    return [answer, ...points, sources].every((s) => s.trim() === '') && (!copy.speech || copy.speech.status === 'idle');
+  }
+  try {
+    return sameRecord(logged, R.toRecord(copy, { id: logged.id, now: now() }));
+  } catch {
+    return false;
+  }
+}
+
 async function saveBallot() {
   if (phase() !== 'ballot' || app.busy) return;
   app.busy = true;
@@ -1205,14 +1249,19 @@ async function saveBallot() {
   try {
     await app.recSaving;
     const record = R.toRecord(app.round, { id: typeof app.round.id === 'string' ? app.round.id : newRoundId(), now: now() });
-    const saved = await app.store.rounds.add(record);
-    app.rounds = [saved, ...app.rounds.filter((x) => x.id !== saved.id)];
+    // Another tab may have saved this round with other notes or scores. That one stays, and this one goes beside it.
+    const there = await app.store.rounds.get(record.id);
+    const beside = !!there && !sameRecord(there, record);
+    const saved = await app.store.rounds.add(beside ? { ...record, id: newRoundId() } : record);
+    app.rounds = [saved, ...(beside ? [there] : []), ...app.rounds.filter((x) => x.id !== record.id)];
+    if (beside) await copyRecording(app.round, saved.id);
     app.round = null;
     saveRound();
     app.highlight = saved.id;
     location.hash = '#log';
     route();
     focusTitle('log-title');
+    if (beside) toast('Another tab had already saved this round, so the Log now has both copies.', null, 8000);
     askToKeep();
   } catch (e) {
     problem.textContent = e && e.message ? e.message : 'The round could not be saved. It is still here; press Save round again, or export the log and free some space on this device.';
@@ -1965,7 +2014,7 @@ async function boot() {
   } catch (e) {
     warn(e && e.message ? e.message : MESSAGES.unavailable);
   }
-  app.round = R.restoreRound(app.store.current.get(app.rounds.map((r) => r.id)));
+  app.round = R.restoreRound(app.store.current.get(finished));
   // A recording cannot carry on across a reload; what it kept up to then stays with the round.
   if (app.round && (app.round.recording === 'on' || app.round.recording === 'starting')) app.round = { ...app.round, recording: 'interrupted' };
   await sweepRecordings();
@@ -1976,6 +2025,7 @@ async function boot() {
   app.store.keep.state().then(renderKeep);
   document.documentElement.dataset.ready = 'true';
   byId('loading').hidden = true;
+  if (app.round && app.rounds.some((r) => r.id === app.round.id)) toast('This round is already in the Log, but this copy is different. Saving it keeps both.', null, 8000);
   renderOffline('checking');
   app.offlineSettled = keepOffline();
   renderOffline(await app.offlineSettled);

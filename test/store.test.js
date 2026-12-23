@@ -55,8 +55,15 @@ test('a new tab takes up the newest round left behind, and finished rounds are n
   const open = (session = fakeLocalStorage()) => openStore({ storage, session, indexedDB: null });
   (await open()).current.set(live('r1', '2027-01-05T10:00:00.000Z'));
   (await open()).current.set(live('r2', '2027-01-05T10:05:00.000Z'));
-  assert.equal((await open()).current.get(['r2']).id, 'r1', 'r2 is in the log already');
+  assert.equal((await open()).current.get((r) => r.id === 'r2').id, 'r1', 'r2 is in the log already');
   assert.deepEqual((await open()).current.ids(), ['r1'], 'and its saved copy is gone');
+  // The round is shared while two tabs have a copy of it, and each copy counts on its own.
+  const both = [await open(), await open()];
+  for (const s of both) s.current.set(live('r9', '2027-01-05T09:00:00.000Z'));
+  assert.deepEqual(both.map((s) => s.current.shared('r9')), [true, true]);
+  both[0].current.clear();
+  assert.equal(both[1].current.shared('r9'), false);
+  both[1].current.clear();
   // The round moved to the new tab. A tab that still has it on screen is told, and saves its own copy again.
   const session = fakeLocalStorage();
   const still = await open(session);

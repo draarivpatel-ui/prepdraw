@@ -358,6 +358,22 @@ Not verified here: Firefox's prompt, Safari's heuristics and an installed app wi
 robots.txt requests at 10:00:03Z went out with a shortened curl user-agent string ("curl/8") instead of curl's own;
 every later request used curl's default.
 
+**D42. One round open in two tabs can end as two entries in the log.** A new tab takes up a round that is still open in
+another one, and from then on each tab has its own copy under the same round id. Nothing typed may be lost without a
+word, and a round in the log is never written over by the other copy:
+
+- At start, a saved copy whose round is already in the log is removed only when it holds nothing the log does not: the
+  same scores, notes and times, or no outline and no speech yet. Any other copy comes back, and the screen says that the
+  round is in the Log already and that saving keeps both.
+- Saving a copy that differs from the entry in the log gives it an id of its own, with its own copy of the recording,
+  and the screen says that the Log now has both.
+- A recording is kept under its round's id. A speech that starts while another tab has the same round, or after it was
+  saved, first gets an id of its own. Until one of them is saved, two copies made after the speech share one recording.
+
+Clearing out recordings that belong to no round reads the recordings, then the rounds in progress, then the log, so a
+round that moves from one to the other in the meantime is always seen. Tests: `test/ui.test.js` and
+`test/recording.test.js`, the ones that start with "two tabs".
+
 ## Owner decisions before launch (the owner, 2026-10-27 about 16:40 CDT)
 
 - Where it lives: https://aariv.me/prepdraw/ (yes).

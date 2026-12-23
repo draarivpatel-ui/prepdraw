@@ -553,12 +553,12 @@ function roundInProgress(kv, tab) {
   return {
     /**
      * The round to go on with: this tab's own, or else the newest one saved, which moves to this tab.
-     * @param {string[]} [finished] ids of rounds in the log; a saved copy of one of those is removed
+     * @param {(round: any) => boolean} [finished] true for a copy that holds nothing the log does not; it is removed
      */
-    get(finished = []) {
+    get(finished = () => false) {
       const own = mine();
-      if (own && own.round && !finished.includes(own.round.id)) return own.round;
-      const [newest] = all().filter(({ slot, round }) => !finished.includes(round.id) || drop(slot)).sort((a, b) => (Date.parse(b.round.startedAt) || 0) - (Date.parse(a.round.startedAt) || 0));
+      if (own && own.round && !finished(own.round)) return own.round;
+      const [newest] = all().filter(({ slot, round }) => !finished(round) || drop(slot)).sort((a, b) => (Date.parse(b.round.startedAt) || 0) - (Date.parse(a.round.startedAt) || 0));
       if (!newest) return null;
       try {
         write(newSlot(), newest.round);
@@ -583,6 +583,11 @@ function roundInProgress(kv, tab) {
     /** The ids of every round in progress, in any tab. */
     ids() {
       return all().map(({ round }) => round.id);
+    },
+    /** True when another tab has a copy of this round too. @param {string} id */
+    shared(id) {
+      const own = tab.get('round', null);
+      return all().some(({ slot, round }) => round.id === id && !(own && own.slot === slot));
     },
     /**
      * True when another tab has just moved this tab's round to itself (see `get`), so this tab should save its own
