@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cp, readFile, readdir, rm, writeFile, mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { BuildError, PRIVATE_PATH, build, offlineFiles } from '../tools/build.js';
 import { isOutsideUrl } from '../tools/check-no-network.js';
 import { REPO_ROOT, loadFormats } from './helpers/formats.js';
@@ -35,7 +36,7 @@ test('the real build succeeds, writes formats-data.js and ships no home-folder p
     assert.ok(files.includes('js/engine/clock.js'));
     assert.ok(files.includes('js/engine/formats-data.js'));
     assert.equal(files.includes('js/engine/formats.json'), false, 'the JSON itself is not shipped');
-    const mod = await import(join(out, 'js', 'engine', 'formats-data.js'));
+    const mod = await import(pathToFileURL(join(out, 'js', 'engine', 'formats-data.js')).href);
     assert.deepEqual(mod.default, loadFormats());
     for (const f of await allFiles(out)) {
       const text = await readFile(f, 'utf8');
@@ -195,7 +196,7 @@ test('the built site holds no third-party address except the rule-book and topic
     for (const file of await allFiles(out)) {
       if (!/\.(html|js|css|svg|json|webmanifest|txt)$|_headers$/.test(file)) continue;
       const text = await readFile(file, 'utf8');
-      for (const m of text.matchAll(/\b(?:https?|wss?|ftp):\/\/[^\s"'`)<>\\]+/g)) found.set(m[0], file.slice(out.length + 1));
+      for (const m of text.matchAll(/\b(?:https?|wss?|ftp):\/\/[^\s"'`)<>\\]+/g)) found.set(m[0], file.slice(out.length + 1).replaceAll(sep, '/'));
     }
     const strangers = [...found].filter(([u]) => !allowed.has(u)).map(([u, where]) => `${where}: ${u}`);
     assert.deepEqual(strangers, []);
