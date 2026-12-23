@@ -6,7 +6,7 @@
 import formats from '../engine/formats-data.js';
 import { cuesFrom, takeCues, view } from '../engine/clock.js';
 import { customPreset, getPreset, listPresets, ruleInfo } from '../engine/formats.js';
-import { BankError, drawTopics, mergeTopics, normalizeTags, parseTopics, readTopicFile, removeTopic, restoreTopic, topicId } from '../engine/bank.js';
+import { BankError, drawTopics, mergeTopics, normalizeTags, parseTopics, readTopicFile, removeTopic, restoreTopic, topicId, topicKey } from '../engine/bank.js';
 import { newRoundId, roundAverage, setNotes, setScore, trend } from '../engine/ballot.js';
 import { MESSAGES, openStore } from '../engine/store.js';
 import { exportFileName, toCSV, toJSON } from '../engine/export.js';
@@ -338,12 +338,9 @@ function renderRules(preset) {
 
 /** Topic ids drawn in the last ten rounds, so a new deal prefers topics not seen lately. */
 function recentIds() {
-  const ids = [];
-  for (const r of app.rounds.slice(0, 10)) {
-    ids.push(topicId(r.topic));
-    for (const d of r.drawn) ids.push(topicId(d));
-  }
-  return ids;
+  // The log keeps the words, and the bank says which id they have there (a topic whose id was taken has a number after it).
+  const recent = new Set(app.rounds.slice(0, 10).flatMap((r) => [r.topic, ...r.drawn]).map(topicKey));
+  return app.bank.filter((t) => recent.has(topicKey(t.text))).map((t) => t.id);
 }
 
 function tagCounts() {

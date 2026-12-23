@@ -936,6 +936,30 @@ test('two tabs: Remove takes out the topic on screen, never another one that has
   }
 });
 
+test('a topic used lately waits its turn, also when its id has a number after it', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  try {
+    await addTopics(page, SAME_ID, 2);
+    // The second question was the topic of the last round.
+    await page.evaluate(`(async () => {
+      const load = (f) => import(new URL('../js/engine/' + f, location.href).href);
+      const [S, B, F, data] = [await load('store.js'), await load('ballot.js'), await load('formats.js'), (await load('formats-data.js')).default];
+      const s = await S.openStore({ storage: localStorage, indexedDB });
+      await s.rounds.add(B.makeRoundRecord({ id: 'last', at: '2026-10-02T18:00:00Z', preset: F.getPreset(data, 'uil-informative'), topic: ${JSON.stringify(SAME_ID[1])}, prepUsedMs: 1, speechMs: 1, ballot: B.emptyBallot(data.ballot.categories) }));
+      s.close();
+    })()`);
+    await reload(page);
+    await page.evaluate(`location.hash = '#round'`);
+    await click(page, '#format-custom');
+    await page.evaluate(`(() => { const e = document.getElementById('c-draw'); e.value = '1'; e.dispatchEvent(new Event('change')); })()`);
+    await click(page, '#deal');
+    await wait(page, `document.querySelectorAll('.card:not(:disabled)').length === 1`);
+    assert.equal(await page.evaluate(`document.querySelector('.card-text').textContent`), SAME_ID[0]);
+  } finally {
+    await chrome.close();
+  }
+});
+
 test('two tabs: each keeps its own round across a reload, and its outline, whatever the other tab does', { skip, timeout: 60000 }, async () => {
   const { chrome, page } = await openRoom();
   const cards = `[...document.querySelectorAll('.card-text')].map((e) => e.textContent)`;
