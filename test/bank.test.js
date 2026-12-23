@@ -196,6 +196,28 @@ test('merging skips topics already in the bank and merges their tags', () => {
   assert.deepEqual(a[1].tags, ['informative'], 'the original bank is not changed');
 });
 
+// Two pairs of ordinary questions whose keys share a 32-bit id, found by trying 288,000 made-up ones.
+const SAME_ID = [
+  ['Should the Federal Reserve change vaccine research for veterans?', 'Can Brazil review visa limits during the recession?'],
+  ['Will the European Union protect space launches next year?', 'How can Texas fund court fees with new partners?'],
+];
+
+test('two different topics never share an id in the bank, and topics saved before keep theirs', () => {
+  for (const [one, two] of SAME_ID) {
+    assert.equal(topicId(one), topicId(two), 'the pair still collides');
+    const { topics } = parseTopics(`${one}\n${two}\nThird?`);
+    const together = mergeTopics([], topics);
+    assert.equal(together.added, 3);
+    assert.equal(new Set(together.bank.map((t) => t.id)).size, 3, 'pasted in one list');
+    const saved = parseTopics(one).topics;
+    const later = mergeTopics(saved, parseTopics(two).topics).bank;
+    assert.equal(later[0].id, saved[0].id, 'the saved topic keeps its id');
+    assert.deepEqual(removeTopic(later, later[1].id).map((t) => t.text), [one], 'removing one leaves the other');
+    // Added again, both are known, and nothing changes.
+    assert.deepEqual(mergeTopics(later, topics.slice(0, 2)), { bank: later, added: 0, duplicate: 2, overLimit: 0 });
+  }
+});
+
 test('removeTopic takes one topic out by id', () => {
   const { topics } = parseTopics('One?\nTwo?');
   assert.deepEqual(removeTopic(topics, topics[0].id).map((t) => t.text), ['Two?']);

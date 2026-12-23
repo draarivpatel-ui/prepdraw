@@ -60,7 +60,7 @@ export function topicKey(text) {
     .trim();
 }
 
-/** FNV-1a, 32 bits: a short stable id from a topic key. Not for security; collisions only merge two topics. */
+/** FNV-1a, 32 bits: a short stable id from a topic key. Not for security; mergeTopics tells two topics that share one apart. */
 function fnv1a(text) {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i += 1) {
@@ -245,15 +245,28 @@ export function decodeTopicFile(bytes) {
   return readTopicFile(bytes).text;
 }
 
+/** `id`, or `id` with the first free number after it when another topic in the bank already has it. */
+function freeId(id, used) {
+  if (!used.has(id)) return id;
+  let n = 2;
+  while (used.has(`${id}-${n}`)) n += 1;
+  return `${id}-${n}`;
+}
+
 /**
- * Adds topics to a bank. A topic already in the bank is not added again; its tags are merged instead.
+ * Adds topics to a bank. A topic already in the bank is not added again; its tags are merged instead. A new topic
+ * whose id belongs to a different topic gets an id of its own: the database keeps one topic for each id.
  * @param {Topic[]} bank
  * @param {Topic[]} incoming
  */
 export function mergeTopics(bank, incoming) {
   const byKey = new Map();
   const out = bank.map((t) => ({ ...t, tags: [...t.tags] }));
-  for (const t of out) byKey.set(topicKey(t.text), t);
+  const used = new Set();
+  for (const t of out) {
+    byKey.set(topicKey(t.text), t);
+    used.add(t.id);
+  }
   let added = 0;
   let duplicate = 0;
   let overLimit = 0;
@@ -269,9 +282,10 @@ export function mergeTopics(bank, incoming) {
       overLimit += 1;
       continue;
     }
-    const copy = { ...t, tags: [...t.tags] };
+    const copy = { ...t, id: freeId(t.id, used), tags: [...t.tags] };
     out.push(copy);
     byKey.set(key, copy);
+    used.add(copy.id);
     added += 1;
   }
   return { bank: out, added, duplicate, overLimit };
