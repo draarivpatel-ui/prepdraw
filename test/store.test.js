@@ -165,7 +165,7 @@ test('when storage is full, a round dealt in another tab while this one starts i
   const round = live('r1', '2027-01-05T10:00:00.000Z', { outline: 'x'.repeat(200) });
   const storage = fakeLocalStorage({ quotaChars: JSON.stringify(round).length + 100 });
   const tabA = await openStore({ storage, session: fakeLocalStorage(), indexedDB: null, broadcast, broadcastWaitMs: 5 });
-  // Nothing was saved when this tab asked.
+  // Nothing is saved yet, so this tab does not ask; only the message from write tells it.
   const starting = await openStore({ storage, session: fakeLocalStorage(), indexedDB: null, broadcast, broadcastWaitMs: 5 });
   tabA.current.set(round);
   await new Promise((ok) => setTimeout(ok));
