@@ -180,7 +180,7 @@ export function kvStore(storage) {
  * @property {() => Promise<any[]>} all
  * @property {() => Promise<void>} clear
  * @property {(records: any[]) => Promise<void>} replaceAll   all or nothing
- * @property {(change: (records: any[]) => any[]) => Promise<any[]>} update   changes what is stored now, in one step
+ * @property {(change: (records: any[]) => any[]) => Promise<any[]>} update   changes what is stored now, not a copy read earlier
  * @property {(records: any[]) => Promise<number>} [mergeMissing]   adds records whose id is new; all or nothing
  */
 
@@ -278,7 +278,8 @@ export function localTable(kv, name) {
       kv.set(key, rows);
     },
     async update(change) {
-      // Nothing is awaited between the read and the write, so no other tab's write can fall in between.
+      // Nothing is awaited between the read and the write, so nothing else in this tab falls in between. Another tab
+      // still can: local storage has no transactions. Two changes at the very same moment can then lose one of them.
       const next = change(Object.values(read()));
       await this.replaceAll(next);
       return next;
