@@ -4,7 +4,7 @@ import { CACHE_PREFIX, DB_NAME, PREFIX, StoreError, isQuotaError, keeper, kvStor
 import { emptyBallot, makeRoundRecord, setScore } from '../src/engine/ballot.js';
 import { createTimer, start } from '../src/engine/clock.js';
 import { getPreset } from '../src/engine/formats.js';
-import { parseTopics } from '../src/engine/bank.js';
+import { LIMITS, mergeTopics, parseTopics } from '../src/engine/bank.js';
 import { fakeCaches, fakeIndexedDB, fakeLocalStorage } from './helpers/fake-storage.js';
 import { loadFormats } from './helpers/formats.js';
 
@@ -166,6 +166,42 @@ test('when the move into the database fails, the fallback rows stay where they a
   assert.equal(store.status.merged.waiting, 2);
   assert.match(String(store.status.mergeProblem), /still kept/);
   assert.equal(storage.getItem('prepdraw:v1:table:rounds'), before, 'nothing was lost');
+});
+
+test('topics move out of the fallback by what they say, not by their id, and one that does not fit stays there', async () => {
+  // Two different questions whose ids collide (test/bank.test.js). The two stores took them in opposite orders.
+  const [one, two] = ['Should the Federal Reserve change vaccine research for veterans?', 'Can Brazil review visa limits during the recession?'];
+  const both = (a, b) => mergeTopics([], parseTopics(`${a}\n${b}`).topics).bank;
+  const storage = fakeLocalStorage();
+  const indexedDB = fakeIndexedDB();
+  await (await openStore({ storage: fakeLocalStorage(), indexedDB })).topics.replace(both(one, two).slice(1)); // `one` was removed
+  await (await openStore({ storage, indexedDB: null })).topics.replace(both(two, one));
+  const store = await openStore({ storage, indexedDB });
+  assert.deepEqual((await store.topics.list()).map((t) => t.text).sort(), [two, one]);
+  assert.deepEqual(store.status.merged, { rounds: 0, topics: 1, waiting: 0 });
+  assert.equal(storage.getItem('prepdraw:v1:table:topics'), null);
+
+  // With room for one more topic, one of two moves; the other is still in the fallback, and the screen is told.
+  await store.topics.replace(Array.from({ length: LIMITS.bankTopics - 1 }, (_, i) => ({ id: `x${i}`, text: `Full ${i}?`, tags: [] })));
+  await (await openStore({ storage, indexedDB: null })).topics.replace(parseTopics('Fits?\nWaits?').topics);
+  const full = await openStore({ storage, indexedDB });
+  assert.deepEqual(full.status.merged, { rounds: 0, topics: 1, waiting: 1 });
+  assert.match(String(full.status.mergeProblem), /still kept/);
+  assert.deepEqual((await (await openStore({ storage, indexedDB: null })).topics.list()).map((t) => t.text), ['Waits?']);
+});
+
+test('a topic added to the fallback while the move is running is not cleared with the rest', async () => {
+  const storage = fakeLocalStorage();
+  const closed = await openStore({ storage, indexedDB: null });
+  await closed.topics.replace(parseTopics('Early?').topics);
+  const indexedDB = fakeIndexedDB();
+  const opening = openStore({ storage, indexedDB });
+  // The database is open and the move has begun once its topics are there to be read.
+  while (!indexedDB._dbs.get(DB_NAME)) await new Promise((ok) => setTimeout(ok, 0));
+  await closed.topics.update((rows) => [...rows, ...parseTopics('Late?').topics]);
+  await (await opening).close();
+  const texts = [...(await (await openStore({ storage: fakeLocalStorage(), indexedDB })).topics.list()), ...(await closed.topics.list())].map((t) => t.text);
+  assert.deepEqual([...new Set(texts)].sort(), ['Early?', 'Late?']);
 });
 
 test('a topic change made in one tab keeps the topics another tab added, in every kind of storage', async () => {

@@ -18,6 +18,7 @@
 // Both backends are injected, so the tests run this module in Node with fakes and in Chrome with the real thing.
 
 import { normalizeRound } from './ballot.js';
+import { mergeTopics, topicKey } from './bank.js';
 import { isTimer } from './clock.js';
 
 export const PREFIX = 'prepdraw:v1:';
@@ -45,7 +46,7 @@ export const MESSAGES = Object.freeze({
   quotaNoDatabase: 'This browser has no storage space left for Prepdraw. Your saved rounds are safe. Export the log, then delete old rounds or topics to make room.',
   quotaSmall: 'This browser has no storage space left for your settings and the round in progress, so a reload would lose your latest changes. Your saved rounds are safe. Keep this page open until the round you are on is saved.',
   unavailable: 'This browser is not letting Prepdraw save anything, so rounds will be lost when you close the page. Private windows often do this; open Prepdraw in a normal window to keep your log.',
-  mergeWaiting: 'Some rounds or topics saved while the browser\'s database was closed could not be moved into it yet. They are still kept, and Prepdraw tries again each time it opens. Free some space on this device if this stays.',
+  mergeWaiting: 'Some rounds or topics saved while the browser\'s database was closed could not be moved into it yet. They are still kept, and Prepdraw tries again each time it opens. If this stays, free some space on this device or remove topics you no longer need.',
 });
 
 /**
@@ -628,6 +629,7 @@ export async function openStore({ storage = null, session = null, indexedDB = nu
     }
   }
 
+  const isTopic = (t) => !!t && typeof t.id === 'string' && typeof t.text === 'string' && Array.isArray(t.tags);
   /** @type {Record<string, Table | null>} */
   const tables = {};
   let logWhere;
@@ -641,13 +643,38 @@ export async function openStore({ storage = null, session = null, indexedDB = nu
     if (kv.persistent) {
       for (const name of ['rounds', 'topics']) {
         const key = `table:${name}`;
-        const rows = kv.get(key, null);
-        if (!rows || typeof rows !== 'object' || Array.isArray(rows)) continue;
-        const records = Object.values(rows).filter((r) => r && typeof r === 'object' && typeof r.id === 'string' && r.id !== '');
+        const read = () => {
+          const rows = kv.get(key, null);
+          if (!rows || typeof rows !== 'object' || Array.isArray(rows)) return null;
+          return Object.values(rows).filter((r) => r && typeof r === 'object' && typeof r.id === 'string' && r.id !== '' && (name === 'rounds' || isTopic(r)));
+        };
+        const records = read();
+        if (!records) continue;
         try {
-          merged[name] = await /** @type {any} */ (tables[name]).mergeMissing(records);
-          // Removed only after the database has committed them, so a failure leaves them where they were.
-          kv.remove(key);
+          /** @type {(record: any) => boolean} */
+          let arrived;
+          if (name === 'rounds') {
+            merged.rounds = await /** @type {any} */ (tables.rounds).mergeMissing(records);
+            const ids = new Set(records.map((r) => r.id));
+            arrived = (r) => ids.has(r.id);
+          } else {
+            // Each store gives out its own ids, so the same id can be two topics: topics are told apart by their words.
+            const bank = await /** @type {Table} */ (tables.topics).update((stored) => {
+              const both = mergeTopics(stored.filter(isTopic), records);
+              merged.topics = both.added;
+              return both.bank;
+            });
+            const keys = new Set(bank.map((t) => topicKey(t.text)));
+            arrived = (t) => keys.has(topicKey(t.text));
+          }
+          // Cleared only after the database has committed them, and only those: a failure, a full bank or a tab still
+          // using this storage leaves the rest where they are.
+          const left = (read() || []).filter((r) => !arrived(r));
+          if (left.length) {
+            kv.set(key, Object.fromEntries(left.map((r) => [r.id, r])));
+            merged.waiting += left.length;
+            mergeProblem = new StoreError('quota', MESSAGES.mergeWaiting);
+          } else kv.remove(key);
         } catch (e) {
           merged.waiting += records.length;
           mergeProblem = e;
@@ -678,7 +705,6 @@ export async function openStore({ storage = null, session = null, indexedDB = nu
     mergeProblem: mergeProblem ? MESSAGES.mergeWaiting : null,
   };
 
-  const isTopic = (t) => !!t && typeof t.id === 'string' && typeof t.text === 'string' && Array.isArray(t.tags);
   const rounds = /** @type {Table} */ (tables.rounds);
   const topics = /** @type {Table} */ (tables.topics);
   const recordings = tables.recordings;
