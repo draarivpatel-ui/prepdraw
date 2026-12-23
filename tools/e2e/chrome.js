@@ -45,6 +45,8 @@ export function browserSkip({ env = process.env, chrome = CHROME_PATH } = {}) {
   return chrome ? false : NOT_FOUND;
 }
 
+const STOPPED = 'Chrome stopped or closed its DevTools connection';
+
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 /**
@@ -70,8 +72,10 @@ class Cdp {
       }
       for (const fn of this.listeners) fn(msg);
     });
+    this.closed = false;
     ws.addEventListener('close', () => {
-      for (const p of this.pending.values()) p.fail(new Error(`${p.method}: DevTools connection closed`));
+      this.closed = true;
+      for (const p of this.pending.values()) p.fail(new Error(`${p.method}: ${STOPPED}`));
       this.pending.clear();
     });
   }
@@ -80,6 +84,8 @@ class Cdp {
   send(method, params = {}, sessionId = undefined) {
     const id = this.nextId++;
     const msg = sessionId ? { id, method, params, sessionId } : { id, method, params };
+    // A command sent after the connection closed would never be answered.
+    if (this.closed) return Promise.reject(new Error(`${method}: ${STOPPED}`));
     return new Promise((ok, fail) => {
       this.pending.set(id, { ok, fail, method });
       this.ws.send(JSON.stringify(msg));
@@ -218,6 +224,7 @@ export async function launchChrome({ width = 1280, height = 900, extraArgs = [],
         /** Navigates and waits for the load event. @param {string} url */
         async goto(url) {
           const loaded = cdp.waitFor('Page.loadEventFired', { sessionId, timeoutMs: 20000 });
+          loaded.catch(() => undefined); // awaited below, unless the navigation itself fails first
           const r = /** @type {any} */ (await cdp.send('Page.navigate', { url }, sessionId));
           if (r.errorText) throw new Error(`navigation to ${url} failed: ${r.errorText}`);
           await loaded;

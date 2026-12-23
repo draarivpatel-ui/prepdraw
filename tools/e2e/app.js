@@ -99,6 +99,7 @@ export async function shiftRound(page, ms) {
 /** Reloads the page (a same-address goto with a hash would not reload) and waits for the app. */
 export async function reload(page) {
   const loaded = page.waitFor('Page.loadEventFired', { timeoutMs: 20000 });
+  loaded.catch(() => undefined); // awaited below, unless the reload itself fails first
   await page.send('Page.reload', {});
   await loaded;
   return ready(page);
