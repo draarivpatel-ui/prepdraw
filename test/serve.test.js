@@ -2,7 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { mkdir, rm, symlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { build } from '../tools/build.js';
 import { DEFAULT_PORT, resolveSafe, startServer } from '../tools/serve.js';
 import { parseCsp } from '../tools/lib/headers.js';
@@ -11,6 +11,7 @@ import { scratchDir } from './helpers/scratch.js';
 
 let dir;
 let srv;
+let hasSymlink = false;
 
 /** A raw GET (no URL normalising, so "/../" reaches the server as typed). */
 function get(path, method = 'GET') {
@@ -30,7 +31,12 @@ before(async () => {
   dir = await scratchDir('serve-test');
   const { out } = await build({ root: REPO_ROOT, outDir: join(dir, 'dist') });
   await writeFile(join(dir, 'secret.txt'), 'outside the site');
-  await symlink(join(dir, 'secret.txt'), join(out, 'link-out.txt'));
+  try {
+    await symlink(join(dir, 'secret.txt'), join(out, 'link-out.txt'));
+    hasSymlink = true;
+  } catch (e) {
+    if (e.code !== 'EPERM') throw e;
+  }
   srv = await startServer({ root: out, port: 0 });
 });
 
@@ -74,11 +80,18 @@ test('a folder without its slash is redirected; a missing page gets the 404 page
 });
 
 test('nothing outside the site is ever served', async () => {
-  for (const p of ['/../secret.txt', '/%2e%2e/secret.txt', '/js/..%2f..%2fsecret.txt', '/link-out.txt', '/_headers', '/.prepdraw-build', '/%00', '/%E0%A4%A']) {
+  for (const p of ['/../secret.txt', '/%2e%2e/secret.txt', '/js/..%2f..%2fsecret.txt', '/_headers', '/.prepdraw-build', '/%00', '/%E0%A4%A']) {
     const r = await get(p);
     assert.ok(r.status === 404 || r.status === 400, `${p} gave ${r.status}`);
     assert.equal(r.body.includes('outside the site'), false, p);
   }
+});
+
+test('symlinks pointing outside the site are never served', async (t) => {
+  if (!hasSymlink) return t.skip('symlinks require Developer Mode or elevated privileges on Windows');
+  const r = await get('/link-out.txt');
+  assert.ok(r.status === 404 || r.status === 400, `/link-out.txt gave ${r.status}`);
+  assert.equal(r.body.includes('outside the site'), false, '/link-out.txt');
 });
 
 test('only GET and HEAD are allowed', async () => {
@@ -89,14 +102,14 @@ test('only GET and HEAD are allowed', async () => {
 });
 
 test('resolveSafe refuses traversal, dot-files and bad encodings', () => {
-  const root = '/srv/site';
-  assert.equal(resolveSafe(root, '/a/b.js'), '/srv/site/a/b.js');
+  const root = resolve('/srv/site');
+  assert.equal(resolveSafe(root, '/a/b.js'), join(root, 'a', 'b.js'));
   assert.equal(resolveSafe(root, '/../x'), null);
   assert.equal(resolveSafe(root, '/a/%2e%2e/%2e%2e/x'), null);
   assert.equal(resolveSafe(root, '/.git/config'), null);
   assert.equal(resolveSafe(root, '/a\\..\\x'), null);
   assert.equal(resolveSafe(root, '/%zz'), null);
-  assert.equal(resolveSafe(root, '/'), '/srv/site');
+  assert.equal(resolveSafe(root, '/'), root);
 });
 
 test('the server refuses to start on a folder with no _headers', async () => {
