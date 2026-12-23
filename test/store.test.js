@@ -88,7 +88,6 @@ function fakeBroadcast() {
       this.name = name;
       this.closed = false;
       this.listeners = new Set();
-      this.onmessage = null;
       if (!topics.has(name)) topics.set(name, new Set());
       topics.get(name).add(this);
     }
@@ -105,7 +104,6 @@ function fakeBroadcast() {
         for (const peer of peers) {
           if (peer === this || peer.closed) continue;
           const event = { data };
-          if (typeof peer.onmessage === 'function') peer.onmessage(event);
           for (const fn of peer.listeners) fn(event);
         }
       });
@@ -160,6 +158,21 @@ test('when storage is full and another open tab holds the round, a new tab gives
   const tabC = await openStore({ storage, session: fakeLocalStorage(), indexedDB: null, broadcast, broadcastWaitMs: 5 });
   assert.equal(tabC.current.get().id, 'r1');
   tabC.close();
+});
+
+test('when storage is full, a round dealt in another tab while this one starts is left alone too', async () => {
+  const broadcast = fakeBroadcast();
+  const round = live('r1', '2027-01-05T10:00:00.000Z', { outline: 'x'.repeat(200) });
+  const storage = fakeLocalStorage({ quotaChars: JSON.stringify(round).length + 100 });
+  const tabA = await openStore({ storage, session: fakeLocalStorage(), indexedDB: null, broadcast, broadcastWaitMs: 5 });
+  // Nothing is saved yet, so this tab does not ask; only the message from write tells it.
+  const starting = await openStore({ storage, session: fakeLocalStorage(), indexedDB: null, broadcast, broadcastWaitMs: 5 });
+  tabA.current.set(round);
+  await new Promise((ok) => setTimeout(ok));
+  assert.equal(starting.current.get(), null);
+  assert.equal(tabA.current.get().id, 'r1');
+  tabA.close();
+  starting.close();
 });
 
 test('with both backends the log lives in IndexedDB and settings in localStorage', async () => {

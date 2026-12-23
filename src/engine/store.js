@@ -537,7 +537,6 @@ function roundInProgress(kv, tab, channel = null) {
     return there && idOf(there) !== own.id ? null : { ...own, round: there };
   };
   const send = (msg) => {
-    if (!channel) return;
     try {
       channel.postMessage({ ...msg, sender: tabId });
     } catch {
@@ -549,17 +548,12 @@ function roundInProgress(kv, tab, channel = null) {
     if (!msg || typeof msg !== 'object' || msg.sender === tabId) return;
     if (msg.type === 'who-holds') {
       const own = mine();
-      if (own && own.round) send({ type: 'held', nonce: msg.nonce, slot: own.slot });
+      if (own && own.round) send({ type: 'held', slot: own.slot });
     } else if (msg.type === 'held' && typeof msg.slot === 'string') {
       heldByOthers.add(msg.slot);
-    } else if (msg.type === 'released' && typeof msg.slot === 'string') {
-      heldByOthers.delete(msg.slot);
     }
   };
-  if (channel) {
-    if (typeof channel.addEventListener === 'function') channel.addEventListener('message', onMessage);
-    else channel.onmessage = onMessage;
-  }
+  if (channel) channel.addEventListener('message', onMessage);
   const note = (slot, round) => {
     try {
       tab.set('round', { slot, id: idOf(round) });
@@ -570,8 +564,8 @@ function roundInProgress(kv, tab, channel = null) {
   const write = (slot, round) => {
     kv.set(slot, round);
     note(slot, round);
-    heldByOthers.delete(slot);
-    send({ type: 'held', slot });
+    // For a tab that is starting right now: it may have asked before this round was here.
+    if (channel) send({ type: 'held', slot });
   };
   /** Removes a saved round that is no longer wanted; if the browser refuses, it is only skipped. */
   const drop = (slot) => {
@@ -583,15 +577,15 @@ function roundInProgress(kv, tab, channel = null) {
     return false;
   };
   const newSlot = () => `current:${Math.random().toString(36).slice(2, 10)}`;
-  const probe = (waitMs = 40) => {
+  /** Asks the open tabs which saved rounds they hold, and gives them a moment to answer. A frozen tab does not. */
+  const probe = (waitMs) => {
     if (!channel || mine() || all().length === 0) return Promise.resolve();
-    send({ type: 'who-holds', nonce: tabId });
+    send({ type: 'who-holds' });
     return new Promise((resolve) => setTimeout(resolve, waitMs));
   };
   const stop = () => {
     if (!channel) return;
-    if (typeof channel.removeEventListener === 'function') channel.removeEventListener('message', onMessage);
-    else channel.onmessage = null;
+    channel.removeEventListener('message', onMessage);
     try {
       channel.close();
     } catch {
@@ -636,10 +630,7 @@ function roundInProgress(kv, tab, channel = null) {
       clear() {
         const own = mine();
         tab.remove('round');
-        if (own) {
-          kv.remove(own.slot);
-          send({ type: 'released', slot: own.slot });
-        }
+        if (own) kv.remove(own.slot);
       },
       /** The ids of every round in progress, in any tab. */
       ids() {
@@ -684,13 +675,14 @@ export async function openStore({ storage = null, session = null, indexedDB = nu
   let channel = null;
   if (broadcast) {
     try {
-      channel = typeof broadcast === 'function' ? new broadcast(`${PREFIX}round`) : broadcast;
+      channel = new broadcast(`${PREFIX}round`);
     } catch {
       channel = null;
     }
   }
   const current = roundInProgress(kv, tab, channel);
-  await current.probe(broadcastWaitMs);
+  // The tabs answer while the database opens, so the wait costs the start little.
+  const answered = current.probe(broadcastWaitMs);
   /** @type {IDBDatabase | null} */
   let db = null;
   let dbProblem = null;
@@ -782,6 +774,7 @@ export async function openStore({ storage = null, session = null, indexedDB = nu
   const topics = /** @type {Table} */ (tables.topics);
   const recordings = tables.recordings;
   let lastRejected = 0;
+  await answered;
 
   return {
     status,
