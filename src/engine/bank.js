@@ -291,9 +291,17 @@ export function mergeTopics(bank, incoming) {
   return { bank: out, added, duplicate, overLimit };
 }
 
-/** Removes one topic by id. */
-export function removeTopic(bank, id) {
-  return bank.filter((t) => t.id !== id);
+/**
+ * Removes one topic by what it says, not by its id: in a bank another tab has changed, the id can belong to a different
+ * topic by now. `removed` is the topic as it was in the bank, or null when it is not there.
+ * @param {Topic[]} bank
+ * @param {string} text
+ * @returns {{bank: Topic[], removed: Topic | null}}
+ */
+export function removeTopic(bank, text) {
+  const key = topicKey(text);
+  const removed = bank.find((t) => topicKey(t.text) === key) || null;
+  return { bank: bank.filter((t) => t !== removed), removed };
 }
 
 /**

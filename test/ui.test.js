@@ -899,6 +899,43 @@ test('two tabs: removing a topic in one keeps the topics added in the other', { 
   }
 });
 
+// Two different questions whose ids collide (test/bank.test.js), so the second one added gets a number after its id.
+const SAME_ID = ['Should the Federal Reserve change vaccine research for veterans?', 'Can Brazil review visa limits during the recession?'];
+
+test('two tabs: Remove takes out the topic on screen, never another one that has its id now, and Undo returns the same row', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  const [one, two] = SAME_ID;
+  const remove = (p, words) => click(p, `#t-list button[aria-label="Remove topic: ${words}"]`);
+  const stored = (p) => p.evaluate(`(async () => { const S = await import(new URL('../js/engine/store.js', location.href).href); const s = await S.openStore({ storage: localStorage, indexedDB }); const t = await s.topics.list(); s.close(); return t.map((x) => [x.text, ...x.tags]).sort(); })()`);
+  try {
+    await addTopics(page, [one, 'Kept?'], 2);
+    const tab = await openSecondTab(chrome);
+    await tab.evaluate(`location.hash = '#topics'`);
+    await wait(tab, `document.querySelectorAll('#t-list li').length === 2`);
+    // Here the topic goes and another takes over its id; the other tab still shows the first one.
+    await remove(page, one);
+    await wait(page, `document.querySelectorAll('#t-list li').length === 1`);
+    await addTopics(page, [two], 2);
+    await remove(tab, one);
+    await wait(tab, `!document.getElementById('toast').hidden`);
+    assert.deepEqual(await stored(page), [[two], ['Kept?']]);
+    assert.equal(await text(tab, 'toast-text'), 'That topic was already gone.');
+    assert.equal(await tab.evaluate(`document.getElementById('toast-undo').hidden`), true, 'there is nothing to undo');
+    assert.deepEqual((await listed(tab)).sort(), [two, 'Kept?'], 'the list is up to date now');
+    // The same question added again with a tag: that is the row removed, and the one Undo brings back.
+    await page.evaluate(`document.getElementById('t-tags').value = 'economy'`);
+    await addTopics(page, ['Kept?'], 2);
+    await remove(tab, 'Kept?');
+    await wait(tab, `document.getElementById('toast-text').textContent === 'Topic removed.'`);
+    await click(tab, '#toast-undo');
+    await wait(tab, `document.querySelectorAll('#t-list li').length === 2`);
+    assert.deepEqual(await stored(page), [[two], ['Kept?', 'economy']]);
+    assert.deepEqual([...(await pageErrors(page)), ...(await pageErrors(tab))], []);
+  } finally {
+    await chrome.close();
+  }
+});
+
 test('two tabs: each keeps its own round across a reload, and its outline, whatever the other tab does', { skip, timeout: 60000 }, async () => {
   const { chrome, page } = await openRoom();
   const cards = `[...document.querySelectorAll('.card-text')].map((e) => e.textContent)`;

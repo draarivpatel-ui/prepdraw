@@ -213,20 +213,22 @@ test('two different topics never share an id in the bank, and topics saved befor
     const saved = parseTopics(one).topics;
     const later = mergeTopics(saved, parseTopics(two).topics).bank;
     assert.equal(later[0].id, saved[0].id, 'the saved topic keeps its id');
-    assert.deepEqual(removeTopic(later, later[1].id).map((t) => t.text), [one], 'removing one leaves the other');
+    assert.deepEqual(removeTopic(later, two), { bank: later.slice(0, 1), removed: later[1] }, 'removing one leaves the other');
+    assert.deepEqual(removeTopic(parseTopics(two).topics, one).removed, null, 'its id on another topic does not count');
     // Added again, both are known, and nothing changes.
     assert.deepEqual(mergeTopics(later, topics.slice(0, 2)), { bank: later, added: 0, duplicate: 2, overLimit: 0 });
   }
 });
 
-test('removeTopic takes one topic out by id', () => {
+test('removeTopic takes one topic out by what it says', () => {
   const { topics } = parseTopics('One?\nTwo?');
-  assert.deepEqual(removeTopic(topics, topics[0].id).map((t) => t.text), ['Two?']);
+  assert.deepEqual(removeTopic(topics, 'one'), { bank: [topics[1]], removed: topics[0] });
+  assert.deepEqual(removeTopic(topics, 'Three?'), { bank: topics, removed: null });
 });
 
 test('restoreTopic puts one topic back where it was and keeps everything added since', () => {
   const { topics } = parseTopics('One?\nTwo?\nThree?', { tags: ['old'] });
-  const since = mergeTopics(removeTopic(topics, topics[1].id), parseTopics('Four?').topics).bank;
+  const since = mergeTopics(removeTopic(topics, 'Two?').bank, parseTopics('Four?').topics).bank;
   assert.deepEqual(restoreTopic(since, topics[1], 1).map((t) => t.text), ['One?', 'Two?', 'Three?', 'Four?']);
   assert.deepEqual(restoreTopic(since.slice(0, 1), topics[2], 2).map((t) => t.text), ['One?', 'Three?'], 'a shorter bank takes it at the end');
   const typedAgain = mergeTopics(since, parseTopics('two').topics).bank;

@@ -1442,17 +1442,27 @@ function renderTopics() {
       remove.setAttribute('aria-label', `Remove topic: ${t.text}`);
       remove.addEventListener('click', async () => {
         const at = app.bank.findIndex((x) => x.id === t.id);
+        /** @type {any} */
+        let removed = null;
         try {
-          await changeBank((bank) => removeTopic(bank, t.id));
+          await changeBank((bank) => {
+            const without = removeTopic(bank, t.text);
+            removed = without.removed;
+            return without.bank;
+          });
         } catch (e) {
           result([e && e.message ? e.message : 'That topic could not be removed. Reload the page and try again.'], 'error');
           return;
         }
         renderTopics();
         byId('t-filter').focus();
+        if (!removed) {
+          toast('That topic was already gone.');
+          return;
+        }
         toast('Topic removed.', async () => {
           try {
-            await changeBank((bank) => restoreTopic(bank, t, at));
+            await changeBank((bank) => restoreTopic(bank, removed, at));
           } catch (e) {
             result([e && e.message ? e.message : 'That topic could not be put back. Reload the page and add it again.'], 'error');
             return;
