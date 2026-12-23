@@ -8,6 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { REPO_ROOT } from './helpers/formats.js';
@@ -61,28 +62,42 @@ test('no tracked file holds a word the reviewer marked private', { skip: skip ||
 
 // The owner's GitHub account name is built from a person's name, so no tracked file may spell out an account: a
 // deploy command points to APP-PLAN section 15 instead (M2 review round 1, B1). The two font projects' own source
-// addresses are quoted from their licence lines. SECURITY.md may carry only this repository's own advisory link.
-test('no tracked file names a GitHub account outside the required security advisory link', { skip }, () => {
-  const allowed = new Set(['github.com/duartp/gloock', 'github.com/jpt/barlow']);
-  let ownRepo = null;
-  try {
-    const remote = execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
-    const match = remote.match(/github\.com[:\/]([\w.-]+)\/([\w.-]+?)(?:\.git)?$/);
-    if (match) ownRepo = `github.com/${match[1]}/${match[2]}`.toLowerCase();
-  } catch {}
+// addresses are quoted from their licence lines. SECURITY.md may carry only this repository's own advisory link,
+// identified by its SHA-256 digest so forks and remote-less copies pass without naming the account in source.
+const ALLOWED_REPOS = new Set(['github.com/duartp/gloock', 'github.com/jpt/barlow']);
+const OWN_ADVISORY_REPO_SHA256 = '658b48008813b4d92ddf0c959c88672ab12fba15abf6664a3ac4613e3285cc5f';
+
+function findGitHubAccountProblems(entries) {
   const problems = [];
-  for (const { f, s } of texts()) {
+  for (const { f, s } of entries) {
     s.split('\n').forEach((line, i) => {
       if (/\bgh\s+repo\s+(create|clone|fork|view)\s+[\w.-]+\//.test(line)) problems.push(`${f}:${i + 1} gh command with an account`);
       if (/\b[\w-]+\.github\.io\b/i.test(line)) problems.push(`${f}:${i + 1} github.io address`);
-      const ownAdvisory = f === 'SECURITY.md' && ownRepo && line.toLowerCase().includes(`https://${ownRepo}/security/advisories/new`);
       for (const m of line.matchAll(/github\.com\/[\w.-]+\/[\w.-]+/gi)) {
-        if (ownAdvisory && m[0].toLowerCase() === ownRepo) continue;
-        if (!allowed.has(m[0].toLowerCase())) problems.push(`${f}:${i + 1} ${m[0].split('/')[0]} account`);
+        const repoPath = m[0].toLowerCase();
+        const isOwnAdvisory =
+          f === 'SECURITY.md' &&
+          createHash('sha256').update(repoPath).digest('hex') === OWN_ADVISORY_REPO_SHA256 &&
+          line.toLowerCase().includes(`https://${repoPath}/security/advisories/new`);
+        if (isOwnAdvisory) continue;
+        if (!ALLOWED_REPOS.has(repoPath)) problems.push(`${f}:${i + 1} ${m[0].split('/')[0]} account`);
       }
     });
   }
-  assert.deepEqual(problems, []);
+  return problems;
+}
+
+test('no tracked file names a GitHub account outside the required security advisory link', { skip }, () => {
+  const host = 'https://github' + '.com';
+  assert.deepEqual(findGitHubAccountProblems(texts()), []);
+  assert.deepEqual(
+    findGitHubAccountProblems([{ f: 'README.md', s: `see ${host}/someone-else/other-repo\n` }]),
+    ['README.md:1 github.com account']
+  );
+  assert.deepEqual(
+    findGitHubAccountProblems([{ f: 'SECURITY.md', s: `${host}/someone-else/prepdraw/security/advisories/new\n` }]),
+    ['SECURITY.md:1 github.com account']
+  );
 });
 
 test('no em dash or en dash anywhere a person reads (writing rule)', { skip }, () => {
