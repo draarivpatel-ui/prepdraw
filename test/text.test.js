@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clockWords, count, localDate, localDateTime, localIsoDate, mmss, presetFacts, speechOutcome } from '../src/ui/text.js';
+import { clockWords, count, graceWords, localDate, localDateTime, localIsoDate, mmss, presetFacts, speechOutcome } from '../src/ui/text.js';
 import { customPreset, getPreset } from '../src/engine/formats.js';
 import { loadFormats } from './helpers/formats.js';
 
@@ -33,6 +33,9 @@ test('preset facts and counts read as plain sentences', () => {
   assert.equal(presetFacts(getPreset(formats, 'uil-informative')), 'Draw 5, choose 1. 30:00 prep, 7:00 to speak, then finish the sentence.');
   assert.equal(presetFacts(getPreset(formats, 'nsda-usx')), 'Draw 3, choose 1. 30:00 prep, 7:00 to speak, then 30 seconds grace.');
   assert.equal(presetFacts(customPreset(formats, { prepSeconds: 1200, speechMaxSeconds: 300, graceSeconds: 15 })), 'Draw 3, choose 1. 20:00 prep, 5:00 to speak, then 15 seconds grace.');
+  assert.equal(presetFacts(customPreset(formats, { prepSeconds: 1200, speechMaxSeconds: 300, graceSeconds: 1 })), 'Draw 3, choose 1. 20:00 prep, 5:00 to speak, then 1 second grace.');
+  assert.equal(graceWords(1), 'then 1 second grace');
+  assert.equal(graceWords(30), 'then 30 seconds grace');
   assert.equal(count(1, 'source'), '1 source');
   assert.equal(count(3, 'source'), '3 sources');
   assert.equal(mmss(1800), '30:00');
