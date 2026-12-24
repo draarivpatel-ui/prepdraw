@@ -13,10 +13,15 @@ export function count(n, one, many = `${one}s`) {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+/** The grace clause in the format summary: "then 1 second grace", "then 30 seconds grace". */
+export function graceWords(seconds) {
+  return `then ${count(seconds, 'second')} grace`;
+}
+
 /** The numbers of a preset in one line: "Draw 5, choose 1. 30:00 prep, 7:00 to speak, finish the sentence." */
 export function presetFacts(p) {
   if (!p.runnable) return 'The numbers for this format could not be read.';
-  const after = p.overtimeMode === 'grace' && p.graceSeconds ? `then ${p.graceSeconds} seconds grace` : 'then finish the sentence';
+  const after = p.overtimeMode === 'grace' && p.graceSeconds ? graceWords(p.graceSeconds) : 'then finish the sentence';
   return `Draw ${p.draw}, choose ${p.choose}. ${mmss(p.prepSeconds)} prep, ${mmss(p.speechMaxSeconds)} to speak, ${after}.`;
 }
 

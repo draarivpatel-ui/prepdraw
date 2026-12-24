@@ -775,7 +775,7 @@ function renderTimecard(r) {
 function renderSpeech() {
   const r = app.round;
   const p = r.preset;
-  const after = p.overtimeMode === 'grace' && p.graceSeconds ? `then ${p.graceSeconds} seconds grace` : 'then finish the sentence';
+  const after = p.overtimeMode === 'grace' && p.graceSeconds ? T.graceWords(p.graceSeconds) : 'then finish the sentence';
   byId('speech-format').textContent = `${p.name}. ${T.mmss(p.speechMaxSeconds)} to speak, ${after}.`;
   byId('speech-topic').textContent = R.chosenTopic(r);
   const running = r.speech.status === 'running';
