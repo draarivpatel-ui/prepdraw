@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clockWords, count, localDate, localDateTime, localIsoDate, mmss, presetFacts, speechOutcome } from '../src/ui/text.js';
+import { clockWords, count, localDate, localDateTime, localIsoDate, mmss, presetFacts, shouldAnnouncePrep, speechOutcome } from '../src/ui/text.js';
 import { customPreset, getPreset } from '../src/engine/formats.js';
 import { loadFormats } from './helpers/formats.js';
 
@@ -44,4 +44,13 @@ test('clocks are read aloud in words', () => {
   assert.equal(clockWords(61_000), '1 minute 1 second left');
   assert.equal(clockWords(30_000), '30 seconds left');
   assert.equal(clockWords(0), '0 seconds left');
+});
+
+test('prep announces every five-minute mark and the final minute', () => {
+  for (const mark of ['1:00', '5:00', '25:00', '30:00', '40:00', '45:00', '60:00']) {
+    assert.equal(shouldAnnouncePrep(mark), true, mark);
+  }
+  for (const other of ['0:00', '0:59', '2:00', '24:00', '29:59', '45:01']) {
+    assert.equal(shouldAnnouncePrep(other), false, other);
+  }
 });

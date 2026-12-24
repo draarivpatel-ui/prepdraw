@@ -639,7 +639,7 @@ function renderPrepClock(v = null) {
   renderCueList(r.prep);
   // Read the clock aloud every five minutes and at one minute, never every second.
   const words = vv.countdown;
-  if (!vv.over && r.prep.status === 'running' && words !== app.lastAnnounced && /^(25|20|15|10|5|1):00$/.test(words)) {
+  if (!vv.over && r.prep.status === 'running' && words !== app.lastAnnounced && T.shouldAnnouncePrep(words)) {
     app.lastAnnounced = words;
     announce(`${T.clockWords(vv.remainingMs)} of prep.`);
   }
