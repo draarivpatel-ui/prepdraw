@@ -1534,3 +1534,21 @@ test('on a narrow phone a long word, a long tag and the Topics form stay inside 
     await chrome.close();
   }
 });
+
+test('custom prep announces 40 minutes before the first preset milestone', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  try {
+    await click(page, '#empty-starter');
+    await click(page, '#format-custom');
+    await page.evaluate(`(() => { const e = document.getElementById('c-prep'); e.value = '45'; e.dispatchEvent(new Event('change')); })()`);
+    await click(page, '#deal');
+    await wait(page, `document.querySelectorAll('.card:not(:disabled)').length > 0`);
+    await click(page, '.card[data-index="0"]');
+    await wait(page, `!document.getElementById('screen-prep').hidden`);
+    await shiftRound(page, 4 * 60 * 1000 + 58 * 1000);
+    await advance(page, 4200);
+    assert.ok(heard(await page.evaluate('window.__said'), '40 minutes left of prep.'));
+  } finally {
+    await chrome.close();
+  }
+});

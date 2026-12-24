@@ -81,6 +81,14 @@ export function minutesWords(minutes) {
   return count(minutes, 'minute');
 }
 
+/** Read whole five-minute marks and the final minute, but not zero or intervening seconds. */
+export function shouldAnnouncePrep(countdown) {
+  const whole = /^(\d+):00$/.exec(countdown);
+  if (!whole) return false;
+  const minutes = Number(whole[1]);
+  return minutes === 1 || (minutes > 0 && minutes % 5 === 0);
+}
+
 /** The prep and speech clocks read aloud: "29 minutes 58 seconds left". */
 export function clockWords(ms) {
   const total = Math.max(0, Math.ceil(ms / 1000));
