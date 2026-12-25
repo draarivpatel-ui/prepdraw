@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkMicrophone, extensionFor, micProblem, recordingProblem } from '../src/ui/recorder.js';
+import { checkMicrophone, extensionFor, micProblem, recordingProblem, startRecording } from '../src/ui/recorder.js';
 
 function withMediaDevices(md, fn) {
   const had = Object.getOwnPropertyDescriptor(globalThis.navigator, 'mediaDevices');
@@ -50,6 +50,24 @@ test('a microphone request the browser never answers gives up, and a late stream
   await withMediaDevices({ getUserMedia: async () => ({ getTracks: () => [{ stop: () => (stopped += 1) }] }) }, async () => {
     await checkMicrophone(1000);
     assert.equal(stopped, 2, 'the check lets the microphone go');
+  });
+});
+
+test('the microphone is released when the recorder is created but cannot start', async (t) => {
+  const failure = new DOMException('The stream cannot be recorded.', 'NotSupportedError');
+  const tracks = [{ stop: t.mock.fn() }, { stop: t.mock.fn() }];
+  const saved = globalThis.MediaRecorder;
+  globalThis.MediaRecorder = class {
+    static isTypeSupported() { return true; }
+    start() { throw failure; }
+  };
+  t.after(() => {
+    if (saved === undefined) delete globalThis.MediaRecorder;
+    else globalThis.MediaRecorder = saved;
+  });
+  await withMediaDevices({ getUserMedia: async () => ({ getTracks: () => tracks }) }, async () => {
+    await assert.rejects(startRecording({ onData() {}, onFail() {} }), (error) => error === failure);
+    for (const track of tracks) assert.equal(track.stop.mock.callCount(), 1);
   });
 });
 
