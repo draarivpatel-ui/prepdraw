@@ -595,3 +595,12 @@ test('openStore carries the keeper, and makes no request while it opens', async 
   const none = await openStore({ storage: fakeLocalStorage() });
   assert.equal(await none.keep.ask(), 'unknown');
 });
+
+test('a failed recording deletion leaves both the round and its audio in the log', async () => {
+  const store = await openStore({ indexedDB: fakeIndexedDB({ abortDelete: 'recordings' }) });
+  const saved = await store.rounds.add(round(1));
+  await store.recordings.put({ id: 'rec1', roundId: saved.id, blob: new Blob(['speech']), mime: 'audio/webm', durationMs: 4000 });
+  await assert.rejects(store.rounds.remove(saved.id), StoreError);
+  assert.deepEqual(await store.rounds.get(saved.id), saved);
+  assert.equal(await (await store.recordings.get('rec1')).blob.text(), 'speech');
+});
