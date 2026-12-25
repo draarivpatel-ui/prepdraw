@@ -509,7 +509,7 @@ export function keeper(manager) {
 /**
  * The round in progress, saved on every change so a refresh can restore it. Each tab has its own, so two tabs never
  * write over each other's: the first is kept under `current`, one dealt while that is taken under `current:` and a few
- * random letters. Which of them is this tab's is noted in session storage, which a refresh keeps and no other tab sees.
+ * random letters. A refresh keeps the note in session storage. A duplicated tab starts with a copy of that note.
  * @param {ReturnType<typeof kvStore>} kv
  * @param {ReturnType<typeof kvStore>} tab session storage
  */
@@ -579,7 +579,7 @@ function roundInProgress(kv, tab, channel = null) {
   const newSlot = () => `current:${Math.random().toString(36).slice(2, 10)}`;
   /** Asks the open tabs which saved rounds they hold, and gives them a moment to answer. A frozen tab does not. */
   const probe = (waitMs) => {
-    if (!channel || mine() || all().length === 0) return Promise.resolve();
+    if (!channel || all().length === 0) return Promise.resolve();
     send({ type: 'who-holds' });
     return new Promise((resolve) => setTimeout(resolve, waitMs));
   };
@@ -602,7 +602,18 @@ function roundInProgress(kv, tab, channel = null) {
        */
       get(finished = () => false) {
         const own = mine();
-        if (own && own.round && !finished(own.round)) return own.round;
+        if (own && heldByOthers.has(own.slot)) {
+          // A duplicated tab inherited the original's note. Never use it to save or discard the original.
+          tab.remove('round');
+          if (own.round && !finished(own.round)) {
+            try {
+              write(newSlot(), own.round);
+              return own.round;
+            } catch {
+              return null; // No room for a separate copy.
+            }
+          }
+        } else if (own && own.round && !finished(own.round)) return own.round;
         const candidates = all()
           .filter(({ slot, round }) => !finished(round) || drop(slot))
           .sort((a, b) => (Date.parse(b.round.startedAt) || 0) - (Date.parse(a.round.startedAt) || 0));
@@ -901,6 +912,8 @@ export async function openStore({ storage = null, session = null, indexedDB = nu
      */
     async wipeAll() {
       const failed = [];
+      // Clearing fallback storage cannot clear rounds or recordings from an earlier database session.
+      if (dbProblem) failed.push('the browser database');
       for (const [name, t] of Object.entries(tables)) {
         if (!t) continue;
         try {

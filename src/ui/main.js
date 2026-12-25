@@ -1711,7 +1711,7 @@ async function wipe() {
   if (failed.length === 0) {
     showResult('wipe-result', `Everything Prepdraw kept in this browser is deleted: ${T.count(c.rounds, 'round')}, ${T.count(c.recordings, 'recording')}, ${T.count(c.topics, 'topic')}, your settings and the offline copy. Reload with a connection to use it offline again.`);
   } else {
-    showResult('wipe-result', `Some of it could not be deleted (${failed.join(', ')}). Close any other Prepdraw tab and press Delete all again, or clear this site's data in your browser's settings.`, 'error');
+    showResult('wipe-result', `Some of it could not be deleted (${failed.join(', ')}). Close any other Prepdraw tab, reload this page and press Delete all again, or clear this site's data in your browser's settings.`, 'error');
   }
   focusTitle('log-title');
 }

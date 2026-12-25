@@ -8,10 +8,30 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import vm from 'node:vm';
 import { REPO_ROOT } from './helpers/formats.js';
+import { forget } from '../src/ui/offline.js';
 
 const SOURCE = await readFile(join(REPO_ROOT, 'site', 'sw.js'), 'utf8');
 const ORIGIN = 'https://example.org';
 const SW_URL = `${ORIGIN}/prepdraw/sw.js`;
+
+test('Delete all unregisters only the worker for the practice room', async (t) => {
+  const removed = [];
+  const registrations = ['/', '/prepdraw/', '/prepdraw/other/', '/another-app/'].map((path) => ({
+    scope: ORIGIN + path,
+    async unregister() {
+      removed.push(path);
+      return true;
+    },
+  }));
+  Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { getRegistrations: async () => registrations } });
+  globalThis.location = new URL('app/#log', SW_URL);
+  t.after(() => {
+    delete navigator.serviceWorker;
+    delete globalThis.location;
+  });
+  assert.equal(await forget(), true);
+  assert.deepEqual(removed, ['/prepdraw/']);
+});
 
 /** Loads the worker with a file list, fake caches and fetch, and returns its event handlers and the fakes. */
 function loadWorker(files, { existing = [] } = {}) {

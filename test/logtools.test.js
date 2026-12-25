@@ -92,6 +92,26 @@ test('the Log downloads JSON and CSV files, with local dates and the reader\'s d
   }
 });
 
+test('Delete all warns when the saved log is in a database that would not open', { skip, timeout: 90000 }, async () => {
+  const { chrome, page } = await openRoomWithRounds();
+  try {
+    const { identifier } = await page.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `IDBFactory.prototype.open = () => { throw new DOMException('Unavailable', 'InvalidStateError'); };`,
+    });
+    await reload(page);
+    await click(page, '#wipe');
+    await wait(page, `!document.getElementById('wipe-confirm').hidden`);
+    await click(page, '#wipe-yes');
+    await wait(page, `!document.getElementById('wipe-result').hidden`, 15000);
+    assert.match(await page.evaluate(`document.getElementById('wipe-result').textContent`), /could not be deleted.*browser database.*reload/);
+    await page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+    await reload(page);
+    assert.equal(await page.evaluate(`document.querySelectorAll('#log-rows tr').length`), 6);
+  } finally {
+    await chrome.close();
+  }
+});
+
 test('Delete all asks first, then leaves nothing of Prepdraw in the browser and says so', { skip, timeout: 90000 }, async () => {
   const { chrome, page } = await openRoomWithRounds();
   try {

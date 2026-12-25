@@ -116,6 +116,29 @@ function fakeBroadcast() {
   };
 }
 
+test('a duplicated tab inherits the round but cannot overwrite or clear the original outline', async () => {
+  const broadcast = fakeBroadcast();
+  const storage = fakeLocalStorage();
+  const open = (session) => openStore({ storage, session, broadcast, broadcastWaitMs: 5 });
+  const session = fakeLocalStorage();
+  const first = await open(session);
+  const round = live('r1', '2027-01-05T10:00:00.000Z', { outline: 'Original answer' });
+  first.current.set(round);
+  // Duplicating a browser tab starts it with a copy of the original session storage.
+  const copy = fakeLocalStorage();
+  copy.setItem(`${PREFIX}round`, session.getItem(`${PREFIX}round`));
+  const second = await open(copy);
+  assert.deepEqual(second.current.get(), round);
+  second.current.set({ ...round, outline: 'A different answer' });
+  assert.equal(first.current.get().outline, round.outline);
+  second.current.clear();
+  second.close();
+  first.close();
+  const reloaded = await open(session);
+  assert.deepEqual(reloaded.current.get(), round);
+  reloaded.close();
+});
+
 test('with no room to move a round to this tab, it is still the one this tab saves and lets go', async () => {
   const old = JSON.stringify(live('r1', '2027-01-05T10:00:00.000Z', { outline: 'x'.repeat(200) }));
   const storage = fakeLocalStorage({ quotaChars: old.length + 100 });
@@ -138,6 +161,14 @@ test('when storage is full and another open tab holds the round, a new tab gives
   const sessionA = fakeLocalStorage();
   const tabA = await openStore({ storage, session: sessionA, indexedDB: null, broadcast, broadcastWaitMs: 5 });
   tabA.current.set(firstRound);
+
+  const duplicate = fakeLocalStorage();
+  duplicate.setItem(`${PREFIX}round`, sessionA.getItem(`${PREFIX}round`));
+  const copy = await openStore({ storage, session: duplicate, broadcast, broadcastWaitMs: 5 });
+  assert.equal(copy.current.get(), null);
+  copy.current.clear();
+  assert.deepEqual(tabA.current.get(), firstRound);
+  copy.close();
 
   const tabB = await openStore({ storage, session: fakeLocalStorage(), indexedDB: null, broadcast, broadcastWaitMs: 5 });
   assert.equal(tabB.current.get(), null, 'second tab refuses to share the only saved slot');
@@ -426,6 +457,23 @@ test('recordings are kept per round and go when their round is deleted', async (
   await store.rounds.remove('round1');
   assert.equal(await store.recordings.get('rec1'), null);
   assert.equal((await store.rounds.list()).length, 0);
+});
+
+test('Delete all reports the database it could not reach while using fallback storage', async () => {
+  const storage = fakeLocalStorage();
+  const indexedDB = fakeIndexedDB();
+  const first = await openStore({ storage, indexedDB });
+  await first.rounds.add(round(1));
+  await first.recordings.put({ id: 'rec-round1', roundId: 'round1', blob: new Blob(['audio']), mime: 'audio/webm', durationMs: 100 });
+  first.close();
+
+  const fallback = await openStore({ storage, indexedDB: fakeIndexedDB({ failOpen: true }) });
+  await fallback.rounds.add(round(2));
+  const result = await fallback.wipeAll();
+  assert.deepEqual(await fallback.rounds.list(), [], 'the fallback was cleared');
+  const reopened = await openStore({ storage, indexedDB });
+  assert.deepEqual(await reopened.counts(), { rounds: 1, topics: 0, recordings: 1 });
+  assert.deepEqual(result, { ok: false, failed: ['the browser database'] });
 });
 
 test('Delete all clears every Prepdraw store and cache, and nothing that belongs to anyone else', async () => {
