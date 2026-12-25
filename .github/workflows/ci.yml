@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   part:
-    name: tests ${{ matrix.part }}/4
+    name: tests ${{ matrix.part }}/${{ strategy.job-total }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -35,7 +35,7 @@ jobs:
           node-version: '22'
       # The same command as `npm test`. Node deals the test files out over the parts, each file to one part.
       - name: Run part ${{ matrix.part }} of the tests
-        run: node --test --test-concurrency=2 --test-shard=${{ matrix.part }}/4 "test/**/*.test.js"
+        run: node --test --test-concurrency=2 --test-shard=${{ matrix.part }}/${{ strategy.job-total }} "test/**/*.test.js"
         env:
           PREPDRAW_REQUIRE_BROWSER: '1' # the runner has Google Chrome; without it, fail instead of skipping
 
