@@ -33,6 +33,10 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
+      # The first start of Chrome on a new machine reads the whole program from disk, which has taken longer than the
+      # 15 seconds a test waits. This start has no test waiting for it.
+      - name: Start Chrome once
+        run: time timeout 90 google-chrome --headless=new --user-data-dir="$RUNNER_TEMP/first-start" --no-first-run --dump-dom about:blank
       # The same command as `npm test`. Node deals the test files out over the parts, each file to one part.
       - name: Run part ${{ matrix.part }} of the tests
         run: node --test --test-concurrency=2 --test-shard=${{ matrix.part }}/${{ strategy.job-total }} "test/**/*.test.js"
