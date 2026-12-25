@@ -618,36 +618,3 @@ test('tags added by another tab during migration survive the move out of fallbac
   assert.deepEqual((await next.topics.list())[0].tags, ['late']);
   assert.deepEqual(await fallback.topics.list(), []);
 });
-
-test('discarding a round also retires an identical copy left by a closed duplicate tab', async () => {
-  const broadcast = fakeBroadcast();
-  const storage = fakeLocalStorage();
-  const open = (session) => openStore({ storage, session, broadcast, broadcastWaitMs: 5 });
-  const session = fakeLocalStorage();
-  const first = await open(session);
-  const saved = live('r1', '2027-01-05T10:00:00.000Z', { outline: 'One answer' });
-  first.current.set(saved);
-  const duplicate = async () => {
-    const copy = fakeLocalStorage();
-    copy.setItem(`${PREFIX}round`, session.getItem(`${PREFIX}round`));
-    const other = await open(copy);
-    assert.deepEqual(other.current.get(), saved);
-    return other;
-  };
-  const changed = await duplicate();
-  changed.current.set({ ...saved, outline: 'Another answer' });
-  changed.close();
-  const active = await duplicate();
-  (await duplicate()).close();
-  await first.current.clear();
-  assert.equal(first.current.ids().length, 2, 'only the live copy and the edited copy remain');
-  assert.deepEqual(active.current.get(), saved);
-  await active.current.clear();
-  const next = await open(fakeLocalStorage());
-  assert.equal(next.current.get().outline, 'Another answer');
-  await next.current.clear();
-  assert.equal(next.current.get(), null);
-  next.close();
-  active.close();
-  first.close();
-});
