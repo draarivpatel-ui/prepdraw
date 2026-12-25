@@ -280,10 +280,14 @@ export function customPreset(data, numbers) {
  * @param {any} data
  * @param {{prepSeconds: number}} preset
  */
-export function prepCuesFor(data, preset) {
+export function prepCuesFor(data, preset, milestones = data.practice.prepCues) {
   const pr = data.practice;
   const scale = preset.prepSeconds / pr.prepReferenceSeconds;
-  const specs = pr.prepCues.map((c) => ({ id: c.id, label: c.label, kind: 'prep', atSeconds: Math.round(c.atSeconds * scale) }));
+  // Rounding onto either endpoint would drop the milestone when the round starts.
+  const specs = milestones.map((c) => ({
+    id: c.id, label: c.label, kind: 'prep',
+    atSeconds: Math.max(1, Math.min(preset.prepSeconds - 1, Math.round(c.atSeconds * scale))),
+  }));
   return cuesFrom(specs, preset.prepSeconds * 1000);
 }
 

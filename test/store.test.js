@@ -595,3 +595,26 @@ test('openStore carries the keeper, and makes no request while it opens', async 
   const none = await openStore({ storage: fakeLocalStorage() });
   assert.equal(await none.keep.ask(), 'unknown');
 });
+
+test('a failed recording deletion leaves both the round and its audio in the log', async () => {
+  const store = await openStore({ indexedDB: fakeIndexedDB({ abortDelete: 'recordings' }) });
+  const saved = await store.rounds.add(round(1));
+  await store.recordings.put({ id: 'rec1', roundId: saved.id, blob: new Blob(['speech']), mime: 'audio/webm', durationMs: 4000 });
+  await assert.rejects(store.rounds.remove(saved.id), StoreError);
+  assert.deepEqual(await store.rounds.get(saved.id), saved);
+  assert.equal(await (await store.recordings.get('rec1')).blob.text(), 'speech');
+});
+
+test('tags added by another tab during migration survive the move out of fallback storage', async () => {
+  const storage = fakeLocalStorage();
+  const fallback = await openStore({ storage });
+  await fallback.topics.replace(parseTopics('Early?').topics);
+  const indexedDB = fakeIndexedDB();
+  const opening = openStore({ storage, indexedDB });
+  while (!indexedDB._dbs.get(DB_NAME)) await new Promise((ok) => setTimeout(ok, 0));
+  await fallback.topics.update((rows) => mergeTopics(rows, parseTopics('Early?', { tags: ['late'] }).topics).bank);
+  (await opening).close();
+  const next = await openStore({ storage, indexedDB });
+  assert.deepEqual((await next.topics.list())[0].tags, ['late']);
+  assert.deepEqual(await fallback.topics.list(), []);
+});

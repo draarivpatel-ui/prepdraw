@@ -4,8 +4,8 @@
 // Every screen is in site/app/index.html; this file fills, shows and hides them, and never builds markup from text.
 
 import formats from '../engine/formats-data.js';
-import { cuesFrom, takeCues, view } from '../engine/clock.js';
-import { customPreset, getPreset, listPresets, ruleInfo } from '../engine/formats.js';
+import { takeCues, view } from '../engine/clock.js';
+import { customPreset, getPreset, listPresets, prepCuesFor, ruleInfo } from '../engine/formats.js';
 import { BankError, drawTopics, mergeTopics, normalizeTags, parseTopics, readTopicFile, removeTopic, restoreTopic, topicId, topicKey } from '../engine/bank.js';
 import { newRoundId, roundAverage, setNotes, setScore, trend } from '../engine/ballot.js';
 import { MESSAGES, PREFIX, openStore } from '../engine/store.js';
@@ -149,12 +149,6 @@ function currentPreset() {
 /** The prep milestones in force: the user's own, or the defaults, scaled to the preset's prep time. */
 function prepCueSpecs() {
   return app.settings.prepCues || formats.practice.prepCues.map((c) => ({ id: c.id, atSeconds: c.atSeconds, label: c.label }));
-}
-
-function prepCuesFor(preset) {
-  const scale = preset.prepSeconds / formats.practice.prepReferenceSeconds;
-  const specs = prepCueSpecs().map((c) => ({ id: c.id, label: c.label, kind: 'prep', atSeconds: Math.round(c.atSeconds * scale) }));
-  return cuesFrom(specs, preset.prepSeconds * 1000);
 }
 
 // Announcements, tone and toast ------------------------------------------------------------------------------------
@@ -555,7 +549,7 @@ async function choose(index) {
   app.decisionTicker = null;
   app.busy = true;
   const t = now();
-  app.round = R.chooseCard(app.round, index, t, prepCuesFor(app.round.preset));
+  app.round = R.chooseCard(app.round, index, t, prepCuesFor(formats, app.round.preset, prepCueSpecs()));
   saveRound();
   chosen.dataset.chosen = 'true';
   for (const c of cardEls) /** @type {HTMLButtonElement} */ (c).disabled = true;
@@ -1720,9 +1714,10 @@ async function wipe() {
 
 function settingsSaved() {
   const s = byId('settings-saved');
-  s.textContent = 'Saved on this device.';
+  const message = T.settingsStatus(app.store.status.settings, app.unsavedSettings.patch);
+  s.textContent = message;
   setTimeout(() => {
-    if (s.textContent === 'Saved on this device.') s.textContent = '';
+    if (s.textContent === message) s.textContent = '';
   }, 2500);
 }
 

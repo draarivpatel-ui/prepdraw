@@ -201,3 +201,11 @@ test('practice cues are labelled as Prepdraw cues, not rules', () => {
   assert.match(formats.practice.decision.text, /No rule we read sets one/);
   assert.match(formats.notice, /not affiliated with or endorsed by UIL, the NSDA or TFA/);
 });
+
+test('short custom prep keeps milestones set near the start and end inside the timer', () => {
+  const data = structuredClone(formats);
+  data.practice.prepCues[0].atSeconds = 1;
+  data.practice.prepCues[3].atSeconds = 1799;
+  const preset = customPreset(data, { prepSeconds: 60 });
+  assert.deepEqual(prepCuesFor(data, preset).map((c) => c.atMs), [1000, 24000, 44000, 59000]);
+});

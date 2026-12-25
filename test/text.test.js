@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clockWords, count, graceWords, localDate, localDateTime, localIsoDate, mmss, presetFacts, shouldAnnouncePrep, speechOutcome } from '../src/ui/text.js';
+import { clockWords, count, graceWords, localDate, localDateTime, localIsoDate, mmss, presetFacts, settingsStatus, shouldAnnouncePrep, speechOutcome } from '../src/ui/text.js';
 import { customPreset, getPreset } from '../src/engine/formats.js';
 import { loadFormats } from './helpers/formats.js';
 
@@ -56,4 +56,10 @@ test('prep announces every five-minute mark and the final minute', () => {
   for (const other of ['0:00', '0:59', '2:00', '24:00', '29:59', '45:01']) {
     assert.equal(shouldAnnouncePrep(other), false, other);
   }
+});
+
+test('Settings confirms a device save only when the write succeeded in persistent storage', () => {
+  assert.equal(settingsStatus('localstorage', {}), 'Saved on this device.');
+  assert.equal(settingsStatus('localstorage', { sound: false }), 'Not saved. Keep this page open and try again.');
+  assert.equal(settingsStatus('memory', {}), 'Changed for this visit only.');
 });

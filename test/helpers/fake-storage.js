@@ -57,9 +57,9 @@ function sizeOf(value) {
 }
 
 /**
- * @param {{quotaBytes?: number, failOpen?: boolean, hangOpen?: boolean}} [options]
+ * @param {{quotaBytes?: number, failOpen?: boolean, hangOpen?: boolean, abortDelete?: string}} [options]
  */
-export function fakeIndexedDB({ quotaBytes = Infinity, failOpen = false, hangOpen = false } = {}) {
+export function fakeIndexedDB({ quotaBytes = Infinity, failOpen = false, hangOpen = false, abortDelete } = {}) {
   /** @type {Map<string, {version: number, stores: Map<string, Map<string, any>>}>} */
   const dbs = new Map();
 
@@ -125,7 +125,8 @@ export function fakeIndexedDB({ quotaBytes = Infinity, failOpen = false, hangOpe
               delete(key) {
                 write();
                 return request(() => {
-                  rows.delete(key);
+                  if (n === abortDelete) tx.abort();
+                  else rows.delete(key);
                 });
               },
               getAll() {

@@ -336,7 +336,7 @@ export function openDatabase(factory, { name = DB_NAME, version = DB_VERSION, ti
  * Runs `work` inside one transaction and resolves when the transaction commits, with whatever `work` returned (a
  * request's result is read after the commit). Rejects with a StoreError when the transaction aborts.
  * @param {IDBDatabase} db
- * @param {string} store
+ * @param {string | string[]} store
  * @param {IDBTransactionMode} mode
  * @param {(os: IDBObjectStore) => IDBRequest | void} work
  */
@@ -351,7 +351,7 @@ function inTransaction(db, store, mode, work) {
     }
     let request;
     try {
-      request = work(tx.objectStore(store));
+      request = work(tx.objectStore(Array.isArray(store) ? store[0] : store));
     } catch (e) {
       try {
         tx.abort();
@@ -740,8 +740,12 @@ export async function openStore({ storage = null, session = null, indexedDB = nu
               merged.topics = both.added;
               return both.bank;
             });
-            const keys = new Set(bank.map((t) => topicKey(t.text)));
-            arrived = (t) => keys.has(topicKey(t.text));
+            // Another tab can add tags to the same question while the transaction runs.
+            const tags = new Map(bank.map((t) => [topicKey(t.text), new Set(t.tags)]));
+            arrived = (t) => {
+              const saved = tags.get(topicKey(t.text));
+              return !!saved && t.tags.every((tag) => saved.has(tag));
+            };
           }
           // Cleared only after the database has committed them, and only those: a failure, a full bank or a tab still
           // using this storage leaves the rest where they are.
@@ -836,11 +840,16 @@ export async function openStore({ storage = null, session = null, indexedDB = nu
         return normalizeRound(await rounds.get(id));
       },
       async remove(id) {
-        await rounds.delete(id);
-        if (recordings) {
-          const recs = await recordings.all();
-          for (const r of recs) if (r.roundId === id) await recordings.delete(r.id);
-        }
+        if (!db) return rounds.delete(id);
+        // A failed audio deletion must roll back the log deletion too.
+        await inTransaction(db, ['rounds', 'recordings'], 'readwrite', (log) => {
+          const audio = log.transaction.objectStore('recordings');
+          log.delete(id);
+          const all = audio.getAll();
+          all.onsuccess = () => {
+            for (const r of all.result) if (r.roundId === id) audio.delete(r.id);
+          };
+        });
       },
       async clear() {
         await rounds.clear();

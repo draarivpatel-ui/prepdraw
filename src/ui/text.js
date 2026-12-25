@@ -98,3 +98,9 @@ export function clockWords(ms) {
   if (s === 0) return `${minutesWords(m)} left`;
   return `${minutesWords(m)} ${count(s, 'second')} left`;
 }
+
+/** Status shown after a change in Settings. */
+export function settingsStatus(storage, pending) {
+  if (Object.keys(pending).length) return 'Not saved. Keep this page open and try again.';
+  return storage === 'localstorage' ? 'Saved on this device.' : 'Changed for this visit only.';
+}
