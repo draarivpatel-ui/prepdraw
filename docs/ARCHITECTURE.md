@@ -98,7 +98,7 @@ it out as `dist/js/engine/formats-data.js`, a module the page imports. Node test
 | No personal data, no em or en dashes, ASCII-only scripts | `test/hygiene.test.js` over the tracked files |
 | The policy really blocks requests; real IndexedDB works; clean load | `test/browser.test.js` in headless Chrome |
 | A 60-second run ends within 100 ms | `node tools/e2e/real-clock.js` |
-| A full UIL round, keyboard-only round, motion and reduced motion, restore, dates, file notice, refused storage, 404, faces and tabular figures, layout from 320 to 1920 px, contrast and labels | `test/ui.test.js` in headless Chrome |
+| A full UIL round, keyboard-only round, motion and reduced motion, restore, dates, file notice, refused storage, 404, faces and tabular figures, layout from 320 to 1920 px, contrast and labels | `test/ui.test.js` and `test/ui-screens.test.js` in headless Chrome |
 | The service worker keeps exactly the build's file list, never an outside or unlisted address, and clears old caches | `test/sw.test.js` (the worker's own code in Node), `test/build.test.js` |
 | After one load a full round runs with the network emulated offline and then with the server shut down; installable; canary folders never requested | `test/offline.test.js` in headless Chrome |
 | JSON and CSV downloads through Chrome's real download path; Delete all asks, then clears every store and the worker | `test/logtools.test.js` in headless Chrome |

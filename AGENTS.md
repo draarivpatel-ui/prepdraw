@@ -61,7 +61,7 @@ in the usual place, and `PREPDRAW_REQUIRE_BROWSER=1` (the online checks do) to f
 - `document.fonts.check('16px Gloock')` is true when the face can load, even when no element uses it. In M1 a
   scripted edit deleted the `--font-display` token and every heading fell back to the body face while that check
   still passed. Test the computed `font-family` of real elements and the faces whose status is `loaded`
-  (`test/ui.test.js` does).
+  (`test/ui-screens.test.js` does).
 - Same-page hash navigation fires no load event, so a DevTools `goto` to `app/#log` from `app/#round` hangs; reload
   instead, or give each load its own query string.
 - Test results in docs: run the tests after the last edit to any tracked file (including `docs/STATUS.md`), and copy

@@ -170,7 +170,7 @@ service worker a reload offline fails. The page makes no network request once lo
 milestone list beside it and the Settings editor both show time left (Settings labels the field "Time left"). M1 review
 round 1 (B1) found Settings showing time into prep ("At 12:00") for the same milestone. The data keeps seconds into
 prep (`atSeconds` in `formats.json` and in the saved settings), because that is what scales with a custom prep
-length; `main.js` converts at the two edges (`renderSettings` and `saveCue`). `test/ui.test.js` types 20:00 in
+length; `main.js` converts at the two edges (`renderSettings` and `saveCue`). `test/ui-screens.test.js` types 20:00 in
 Settings, checks the prep list shows 20:00, and checks the cue fires as the clock reads 20:00.
 
 **D28. Deal again checks the bank before it touches the table.** `planDeal()` draws the new cards without changing
@@ -375,7 +375,7 @@ word, and a round in the log is never written over by the other copy:
   (`BroadcastChannel`) and leaves those alone. A tab the browser has frozen does not answer, and then both use one copy.
 
 Clearing out recordings that belong to no round reads the recordings, then the rounds in progress, then the log, so a
-round that moves from one to the other in the meantime is always seen. Tests: `test/ui.test.js` and
+round that moves from one to the other in the meantime is always seen. Tests: `test/ui-tabs.test.js` and
 `test/recording.test.js`, the ones that start with "two tabs".
 
 **D43. Going back to a version from before the tabs had their own rounds can cost a recording.** Such a version reads
