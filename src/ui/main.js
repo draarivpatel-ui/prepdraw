@@ -1714,9 +1714,10 @@ async function wipe() {
 
 function settingsSaved() {
   const s = byId('settings-saved');
-  s.textContent = 'Saved on this device.';
+  const message = T.settingsStatus(app.store.status.settings, app.unsavedSettings.patch);
+  s.textContent = message;
   setTimeout(() => {
-    if (s.textContent === 'Saved on this device.') s.textContent = '';
+    if (s.textContent === message) s.textContent = '';
   }, 2500);
 }
 
