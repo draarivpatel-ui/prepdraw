@@ -513,7 +513,7 @@ export function keeper(manager) {
  * @param {ReturnType<typeof kvStore>} kv
  * @param {ReturnType<typeof kvStore>} tab session storage
  */
-function roundInProgress(kv, tab, channel = null) {
+function roundInProgress(kv, tab, channel, waitMs) {
   const heldByOthers = new Set();
   const tabId = Math.random().toString(36).slice(2, 10);
   const read = (slot) => {
@@ -539,8 +539,10 @@ function roundInProgress(kv, tab, channel = null) {
   const send = (msg) => {
     try {
       channel.postMessage({ ...msg, sender: tabId });
+      return true;
     } catch {
       // BroadcastChannel can refuse messages after close or in restricted contexts.
+      return false;
     }
   };
   const onMessage = (event) => {
@@ -578,10 +580,10 @@ function roundInProgress(kv, tab, channel = null) {
   };
   const newSlot = () => `current:${Math.random().toString(36).slice(2, 10)}`;
   /** Asks the open tabs which saved rounds they hold, and gives them a moment to answer. A frozen tab does not. */
-  const probe = (waitMs) => {
+  const probe = () => {
     if (!channel || all().length === 0) return Promise.resolve();
-    send({ type: 'who-holds' });
-    return new Promise((resolve) => setTimeout(resolve, waitMs));
+    if (!send({ type: 'who-holds' })) return Promise.resolve(false);
+    return new Promise((resolve) => setTimeout(() => resolve(true), waitMs));
   };
   const stop = () => {
     if (!channel) return;
@@ -591,6 +593,7 @@ function roundInProgress(kv, tab, channel = null) {
     } catch {
       // Ignore errors closing an already closed channel.
     }
+    channel = null;
   };
   return {
     probe,
@@ -637,11 +640,25 @@ function roundInProgress(kv, tab, channel = null) {
         const own = mine();
         write(own ? own.slot : read('current') ? newSlot() : 'current', round);
       },
-      /** Forgets this tab's round, and no other tab's. */
+      /** Clear this slot immediately, then check for identical copies left in closed tabs. */
       clear() {
         const own = mine();
         tab.remove('round');
-        if (own) kv.remove(own.slot);
+        if (!own) return;
+        kv.remove(own.slot);
+        if (!channel || !own.round || !own.id) return;
+        const saved = JSON.stringify(own.round);
+        const copies = all().filter(({ round }) => round.id === own.id && JSON.stringify(round) === saved);
+        if (!copies.length) return;
+        // Claims from startup may belong to tabs that have since closed. Ask again,
+        // then check that no edit or Undo has taken the place of a candidate.
+        heldByOthers.clear();
+        return probe().then((asked) => {
+          if (!asked || !channel) return;
+          for (const { slot } of copies) {
+            if (!heldByOthers.has(slot) && mine()?.slot !== slot && JSON.stringify(read(slot)) === saved) drop(slot);
+          }
+        });
       },
       /** The ids of every round in progress, in any tab. */
       ids() {
@@ -691,9 +708,9 @@ export async function openStore({ storage = null, session = null, indexedDB = nu
       channel = null;
     }
   }
-  const current = roundInProgress(kv, tab, channel);
+  const current = roundInProgress(kv, tab, channel, broadcastWaitMs);
   // The tabs answer while the database opens, so the wait costs the start little.
-  const answered = current.probe(broadcastWaitMs);
+  const answered = current.probe();
   /** @type {IDBDatabase | null} */
   let db = null;
   let dbProblem = null;
