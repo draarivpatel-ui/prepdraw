@@ -740,8 +740,12 @@ export async function openStore({ storage = null, session = null, indexedDB = nu
               merged.topics = both.added;
               return both.bank;
             });
-            const keys = new Set(bank.map((t) => topicKey(t.text)));
-            arrived = (t) => keys.has(topicKey(t.text));
+            // Another tab can add tags to the same question while the transaction runs.
+            const tags = new Map(bank.map((t) => [topicKey(t.text), new Set(t.tags)]));
+            arrived = (t) => {
+              const saved = tags.get(topicKey(t.text));
+              return !!saved && t.tags.every((tag) => saved.has(tag));
+            };
           }
           // Cleared only after the database has committed them, and only those: a failure, a full bank or a tab still
           // using this storage leaves the rest where they are.
