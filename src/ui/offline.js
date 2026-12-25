@@ -55,7 +55,9 @@ export async function forget() {
   if (!sw) return true;
   try {
     const regs = await sw.getRegistrations();
-    const results = await Promise.all(regs.map((r) => r.unregister()));
+    // Other apps on this origin can have their own workers, including one at the site root.
+    const scope = new URL('../', location.href).href;
+    const results = await Promise.all(regs.filter((r) => r.scope === scope).map((r) => r.unregister()));
     return results.every(Boolean);
   } catch {
     return false;
