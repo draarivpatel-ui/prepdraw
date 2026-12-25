@@ -912,6 +912,8 @@ export async function openStore({ storage = null, session = null, indexedDB = nu
      */
     async wipeAll() {
       const failed = [];
+      // Clearing fallback storage cannot clear rounds or recordings from an earlier database session.
+      if (dbProblem) failed.push('the browser database');
       for (const [name, t] of Object.entries(tables)) {
         if (!t) continue;
         try {

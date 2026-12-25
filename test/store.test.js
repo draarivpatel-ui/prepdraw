@@ -459,6 +459,23 @@ test('recordings are kept per round and go when their round is deleted', async (
   assert.equal((await store.rounds.list()).length, 0);
 });
 
+test('Delete all reports the database it could not reach while using fallback storage', async () => {
+  const storage = fakeLocalStorage();
+  const indexedDB = fakeIndexedDB();
+  const first = await openStore({ storage, indexedDB });
+  await first.rounds.add(round(1));
+  await first.recordings.put({ id: 'rec-round1', roundId: 'round1', blob: new Blob(['audio']), mime: 'audio/webm', durationMs: 100 });
+  first.close();
+
+  const fallback = await openStore({ storage, indexedDB: fakeIndexedDB({ failOpen: true }) });
+  await fallback.rounds.add(round(2));
+  const result = await fallback.wipeAll();
+  assert.deepEqual(await fallback.rounds.list(), [], 'the fallback was cleared');
+  const reopened = await openStore({ storage, indexedDB });
+  assert.deepEqual(await reopened.counts(), { rounds: 1, topics: 0, recordings: 1 });
+  assert.deepEqual(result, { ok: false, failed: ['the browser database'] });
+});
+
 test('Delete all clears every Prepdraw store and cache, and nothing that belongs to anyone else', async () => {
   const storage = fakeLocalStorage();
   storage.setItem('another-app:key', 'keep me');
