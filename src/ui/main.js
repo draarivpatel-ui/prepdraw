@@ -1351,7 +1351,7 @@ async function addParsed(parsed, emptyMessage, notice = null) {
   const lines = [];
   if (notice) lines.push(notice.message);
   if (parsed.topics.length === 0) {
-    lines.push(emptyMessage);
+    lines.push(droppedWords(parsed.dropped, { duplicate: 0, overLimit: 0 }) || emptyMessage);
     result(lines, 'caution');
     return false;
   }
