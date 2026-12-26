@@ -1628,7 +1628,7 @@ function drawLog() {
         cell('Topic', [el('span', { textContent: r.topic }), r.demo ? ' ' : null, r.demo ? el('span', { className: 'tag', textContent: 'Demo data' }) : null, logNote(r)], 'topic'),
         cell('Prep', [T.mmss(Math.round(r.prepUsedMs / 1000))]),
         cell('Speech', [T.mmss(Math.floor(r.speechMs / 1000)), outcome.tone === 'within' ? null : el('span', { className: 'over', textContent: ` ${outcome.text}` })]),
-        cell('Score', [avg === null ? 'Not scored' : avg.toFixed(1)]),
+        cell('Score', avg === null ? ['Not scored'] : [avg.toFixed(1), scoreDetails(r)]),
         cell('', [listen, del], 'row-actions'),
       ]);
       if (r.demo) row.querySelector('.tag').dataset.tone = 'demo';
@@ -1637,6 +1637,19 @@ function drawLog() {
     }),
   );
   if (focusedNote) document.getElementById(focusedNote)?.focus();
+}
+
+function scoreDetails(r) {
+  const { categories, scale } = formats.ballot;
+  const summary = el('summary', { textContent: 'Scores' });
+  summary.setAttribute('aria-label', `Scores for the round on ${T.localDateTime(r.at)}`);
+  const item = (label, value) => el('li', { textContent: `${label}: ${value == null ? 'Not scored' : `${value} out of ${scale.max}`}` });
+  const items = categories.map(({ id, label }) => item(label, r.scores[id]));
+  // Older categories still count towards the average, even when only their ids remain.
+  for (const [id, value] of Object.entries(r.scores)) {
+    if (value !== null && !categories.some((c) => c.id === id)) items.push(item(id, value));
+  }
+  return el('details', {}, [summary, el('ul', {}, items)]);
 }
 
 // Export and Delete all ------------------------------------------------------------------------------------------

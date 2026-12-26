@@ -619,6 +619,51 @@ test('abandoning a speech leaves full screen, as Stop does', { skip, timeout: 60
   }
 });
 
+test('Log scores after a reload show the full ballot behind the average on a phone', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom({ width: 320 });
+  try {
+    await toSpeech(page);
+    await toBallot(page);
+    await click(page, '#score-body-3');
+    await click(page, '#score-vocal-5');
+    await saveRound(page);
+    await click(page, '[data-nav="round"]');
+    await wait(page, `!document.getElementById('view-round').hidden`);
+    await toSpeech(page);
+    await toBallot(page);
+    await saveRound(page);
+    // Older ballots may lack current categories and keep scores under other ids.
+    await page.evaluate(`(async () => {
+      const { openStore } = await import(new URL('../js/engine/store.js', location.href).href);
+      const store = await openStore({ storage: localStorage, indexedDB });
+      const [round] = await store.rounds.list();
+      await store.rounds.add({ ...round, id: 'older', at: '2020-01-01T00:00:00Z', scores: { timing: 2, body: 3 } });
+      store.close();
+    })()`);
+    await reload(page);
+    await wait(page, `document.querySelectorAll('#log-rows tr').length === 3`);
+    const cells = `document.querySelectorAll('#log-rows td[data-label="Score"] .cell')`;
+    assert.deepEqual(await page.evaluate(`[...${cells}].map((c) => [c.firstChild.textContent, c.querySelector('summary')?.textContent ?? null, c.querySelector('details')?.open ?? null])`),
+      [['Not scored', null, null], ['4.0', 'Scores', false], ['2.5', 'Scores', false]]);
+    await click(page, '#log-rows summary');
+    const ballot = [
+      'Analysis and Content: Not scored', 'Introduction: Not scored', 'Body: 3 out of 5', 'Conclusion: Not scored',
+      'Language Style: Not scored', 'Vocal Delivery: 5 out of 5', 'Physical Delivery: Not scored',
+    ];
+    const shown = () => page.evaluate(`[...document.querySelectorAll('#log-rows details[open] li')].map((li) => li.innerText)`);
+    assert.deepEqual(await shown(), ballot);
+    assert.equal(await page.evaluate(`${cells}[1].firstChild.textContent`), '4.0');
+    assert.equal(await page.evaluate(`${cells}[1].scrollWidth <= ${cells}[1].clientWidth + 1`), true);
+    await click(page, '#log-rows summary');
+    await click(page, '#log-rows tr:last-child summary');
+    ballot[5] = 'Vocal Delivery: Not scored';
+    assert.deepEqual(await shown(), [...ballot, 'timing: 2 out of 5']);
+    assert.deepEqual(await pageErrors(page), []);
+  } finally {
+    await chrome.close();
+  }
+});
+
 test('on a narrow phone a long word, a long tag and the Topics form stay inside the screen', { skip, timeout: 60000 }, async () => {
   // Every box and every line of text that ends past the edge of the screen, or of the Add topics panel.
   const PAST_THE_EDGE = `(() => {
