@@ -45,13 +45,36 @@ test('a backward wall correction cannot rewind prep or hide the next sleep', () 
   assert.equal(view(src.forStorage({ phase: 'prep', prep }).prep, reload.now()).countdown, '23:59');
 });
 
+test('a clock that is set back and then right again costs no prep', () => {
+  let perf = 0;
+  let wall = 1_700_000_000_000;
+  let stored;
+  const round = { phase: 'prep', prep: start(createTimer({ durationMs: 30 * 60 * 1000 }), wall) };
+  const src = makeTimeSource({
+    perfNow: () => perf, timeOrigin: wall, dateNow: () => wall,
+    onWallChange: () => { stored = src.forStorage(round); },
+  });
+  const pass = (ms, jump = 0) => {
+    perf += ms;
+    wall += ms + jump;
+    return view(round.prep, src.now()).countdown;
+  };
+  assert.equal(pass(60_000), '29:00');
+  assert.equal(pass(1000, -3_600_000), '28:59');
+  assert.equal(stored.prep.startedAt, round.prep.startedAt - 3_600_000);
+  assert.equal(pass(1000, 3_600_000 + 400), '28:58');
+  assert.equal(stored.prep.startedAt, round.prep.startedAt, 'the saved timer follows the clock back');
+  wall += 5 * 60_000;
+  assert.equal(view(round.prep, src.now()).countdown, '23:58', 'a later sleep still counts');
+});
+
 test('a paused timer saved at a backward adjustment resumes correctly after reload', () => {
   let wall = 1_700_000_000_000;
   let saved;
   const prep = pause(start(createTimer({ durationMs: 60_000 }), wall - 10_000), wall);
   const src = makeTimeSource({
     perfNow: () => 0, timeOrigin: wall, dateNow: () => wall,
-    onRollback: () => { saved = src.forStorage({ phase: 'prep', prep }); },
+    onWallChange: () => { saved = src.forStorage({ phase: 'prep', prep }); },
   });
   src.now();
   wall -= 60_000;

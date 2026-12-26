@@ -3,19 +3,20 @@
 // steady clock: on some systems performance.now stops while a laptop sleeps, so after the lid opens it runs behind
 // the wall clock by the length of the sleep. A tournament runs on the wall clock, so when the two disagree by more
 // than `thresholdMs` (2 seconds by default) the source counts a forward gap as sleep (D17). A backward jump
-// changes the wall reference for future sleeps and saved timers, never the elapsed time.
+// changes the wall reference for future sleeps and saved timers, never the elapsed time. The same holds when the clock
+// jumps forward again by the same amount.
 //
 // Both inputs are injected so the tests can drive it.
 
 /**
- * @param {{perfNow?: () => number, timeOrigin?: number, dateNow?: () => number, thresholdMs?: number, onRollback?: () => void}} [options]
+ * @param {{perfNow?: () => number, timeOrigin?: number, dateNow?: () => number, thresholdMs?: number, onWallChange?: () => void}} [options]
  */
 export function makeTimeSource({
   perfNow = () => performance.now(),
   timeOrigin = typeof performance !== 'undefined' ? performance.timeOrigin : 0,
   dateNow = () => Date.now(),
   thresholdMs = 2000,
-  onRollback = () => {},
+  onWallChange = () => {},
 } = {}) {
   // The browser's time origin may still reflect a correction made before this page opened.
   const initial = dateNow() - perfNow();
@@ -24,10 +25,12 @@ export function makeTimeSource({
   const resync = () => {
     const gap = dateNow() - (offset + perfNow() + wallShift);
     if (Math.abs(gap) <= thresholdMs) return false;
-    if (gap > 0) offset += gap;
+    // A clock that was set back and then returns to the right time is no sleep.
+    const restored = wallShift < 0 && Math.abs(gap + wallShift) <= thresholdMs;
+    if (gap > 0 && !restored) offset += gap;
     else {
-      wallShift += gap;
-      onRollback();
+      wallShift = restored ? 0 : wallShift + gap;
+      onWallChange();
     }
     return true;
   };

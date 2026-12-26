@@ -108,7 +108,8 @@ follows every link on it. If the base ever changes, change `SITE_BASE` and the f
 `performance.now()` stops while a laptop sleeps, so a page clock built on it runs behind by the length of the sleep,
 while a tournament runs on the wall clock. `src/ui/timesource.js` keeps the steady clock and, whenever it is read,
 compares it with `Date.now()`. A forward gap over 2 seconds counts as sleep. A backward correction over 2 seconds
-shifts the reference for later sleeps and the saved timer's timestamps, not the elapsed time on screen. Small corrections
+shifts the reference for later sleeps and the saved timer's timestamps, not the elapsed time on screen. When the clock
+then jumps forward by the same amount, that is the correction taken back, not a sleep. Small corrections
 below 2 seconds are ignored, so the display never stutters. On return to a hidden or frozen tab (`visibilitychange`,
 `focus`, `pageshow`, `resume`) the page re-reads the clock and redraws at once, so a cue that Chrome's timer throttling held
 back fires with its lateness. A cue up to 90 seconds late (Chrome wakes a long-hidden page about once a minute, and a

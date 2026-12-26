@@ -22,7 +22,7 @@ import { byId, el, nextFrame, reducedMotion, typingInto } from './dom.js';
 import * as motion from './motion.js';
 import * as sound from './sound.js';
 
-const clock = makeTimeSource({ onRollback: () => {
+const clock = makeTimeSource({ onWallChange: () => {
   if (app.round) saveRound();
 } });
 const now = () => clock.now();
