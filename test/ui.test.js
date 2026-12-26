@@ -323,6 +323,51 @@ test('a Windows text file shows the notice word for word, and a file with no top
   }
 });
 
+test('long topic lines explain how to fix a paste or file without changing the bank', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  try {
+    await page.evaluate(`location.hash = '#topics'`);
+    await wait(page, `!document.getElementById('view-topics').hidden`);
+    const { root } = await page.send('DOM.getDocument');
+    const { nodeId } = await page.send('DOM.querySelector', { nodeId: root.nodeId, selector: '#t-file' });
+    const long = 'x'.repeat(401);
+    const bank = () => page.evaluate(`[...document.querySelectorAll('#t-list li span:first-child')].map((s) => s.textContent)`);
+    const kept = [];
+    for (const source of ['paste', 'file']) {
+      const topic = `A question from the ${source}?`;
+      const submit = async (input) => {
+        if (source === 'paste') {
+          await page.evaluate(`document.getElementById('t-paste').value = ${JSON.stringify(input)}`);
+          await click(page, '#t-add');
+          if (input.includes(topic)) await wait(page, `!document.getElementById('t-paste').value`);
+          else assert.equal(await page.evaluate(`document.getElementById('t-paste').value`), input);
+        } else {
+          const file = join(dir, 'topics.txt');
+          await writeFile(file, input, 'latin1');
+          await page.send('DOM.setFileInputFiles', { nodeId, files: [file] });
+          await wait(page, `!document.getElementById('t-file').value`);
+        }
+        return page.evaluate(`[...document.querySelectorAll('#t-result p')].map((p) => p.textContent)`);
+      };
+      const notice = source === 'file' ? [FILE_NOTICES['windows-1252']] : [];
+      const advice = 'skipped for being too long. Put one topic per line, with at most 400 characters per topic.';
+      assert.deepEqual(await submit(long), [`1 line ${advice}`]);
+      assert.deepEqual(await bank(), kept);
+      assert.deepEqual(await submit(`\n${long}\n  \n${long}\u00e9\n`), [...notice, `2 lines ${advice}`]);
+      assert.deepEqual(await bank(), kept);
+      assert.deepEqual(await submit('\n  \n'), [source === 'file'
+        ? 'That file has no topics in it. Save it as plain text with one topic on each line, then open it again.'
+        : 'There are no topics in that text. Put one topic on each line, then add them.']);
+      assert.deepEqual(await bank(), kept);
+      assert.deepEqual(await submit(`${long}\n${topic}`), ['1 topic added. 1 line longer than 400 characters skipped.']);
+      kept.push(topic);
+      assert.deepEqual(await bank(), kept);
+    }
+  } finally {
+    await chrome.close();
+  }
+});
+
 test('with storage refused the room still runs a round and says nothing will be kept', { skip, timeout: 60000 }, async () => {
   const refuse = `Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('refused', 'SecurityError'); } }); Object.defineProperty(window, 'indexedDB', { get() { return null; } });`;
   const { chrome, page } = await openRoom({ init: refuse });
