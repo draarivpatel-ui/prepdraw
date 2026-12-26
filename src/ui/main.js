@@ -1534,6 +1534,24 @@ async function renderLog() {
   if (logRows() !== drawn) drawLog();
 }
 
+function logNote(r) {
+  if (!r.notes) return null;
+  const p = el('p', { className: 'muted small', textContent: r.notes });
+  if (r.notes.length <= 160) return p;
+  const preview = r.notes.slice(0, 157) + '...';
+  const btn = el('button', { id: `note-${r.id}`, type: 'button', className: 'btn btn-quiet' });
+  const show = (expanded) => {
+    p.textContent = expanded ? r.notes : preview;
+    btn.textContent = expanded ? 'Show less' : 'Show full note';
+    btn.setAttribute('aria-expanded', String(expanded));
+    btn.setAttribute('aria-label', `${btn.textContent} for the round on ${T.localDateTime(r.at)}`);
+  };
+  // Keep the same round open when the Log redraws, without saving a display choice in the round.
+  show(document.getElementById(btn.id)?.getAttribute('aria-expanded') === 'true');
+  btn.addEventListener('click', () => show(btn.getAttribute('aria-expanded') !== 'true'));
+  return el('div', {}, [p, btn]);
+}
+
 function drawLog() {
   const rounds = app.rounds;
   byId('log-count').textContent = rounds.length ? `${T.count(rounds.length, 'round')}, kept on this device.` : '';
@@ -1558,6 +1576,7 @@ function drawLog() {
     );
   }
   const body = byId('log-rows');
+  const focusedNote = body.querySelector('.topic button:focus')?.id;
   body.replaceChildren(
     ...rounds.map((r) => {
       const avg = roundAverage(r);
@@ -1606,7 +1625,7 @@ function drawLog() {
       const row = el('tr', {}, [
         cell('Date', [el('time', { dateTime: r.at, textContent: T.localDateTime(r.at) })]),
         cell('Format', [r.format.name]),
-        cell('Topic', [el('span', { textContent: r.topic }), r.demo ? ' ' : null, r.demo ? el('span', { className: 'tag', textContent: 'Demo data' }) : null, r.notes ? el('p', { className: 'muted small', textContent: r.notes.length > 160 ? `${r.notes.slice(0, 157)}...` : r.notes }) : null], 'topic'),
+        cell('Topic', [el('span', { textContent: r.topic }), r.demo ? ' ' : null, r.demo ? el('span', { className: 'tag', textContent: 'Demo data' }) : null, logNote(r)], 'topic'),
         cell('Prep', [T.mmss(Math.round(r.prepUsedMs / 1000))]),
         cell('Speech', [T.mmss(Math.floor(r.speechMs / 1000)), outcome.tone === 'within' ? null : el('span', { className: 'over', textContent: ` ${outcome.text}` })]),
         cell('Score', [avg === null ? 'Not scored' : avg.toFixed(1)]),
@@ -1617,6 +1636,7 @@ function drawLog() {
       return row;
     }),
   );
+  if (focusedNote) document.getElementById(focusedNote)?.focus();
 }
 
 // Export and Delete all ------------------------------------------------------------------------------------------
