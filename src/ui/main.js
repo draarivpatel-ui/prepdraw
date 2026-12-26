@@ -1602,30 +1602,13 @@ function drawLog() {
         td.dataset.label = label;
         return td;
       };
-      const scoreEntries = r.scores
-        ? Object.entries(r.scores).filter(([, v]) => v !== null && v !== undefined)
-        : [];
-      const categories = r.format?.ballot?.categories ?? [];
-      const scoreDetail = scoreEntries.length
-        ? el('details', {}, [
-            el('summary', { textContent: 'Scores' }),
-            el(
-              'ul',
-              {},
-              scoreEntries.map(([id, value]) => {
-                const cat = categories.find((c) => c.id === id);
-                return el('li', { textContent: (cat?.label ?? id) + ': ' + value });
-              }),
-            ),
-          ])
-        : null;
       const row = el('tr', {}, [
         cell('Date', [el('time', { dateTime: r.at, textContent: T.localDateTime(r.at) })]),
         cell('Format', [r.format.name]),
         cell('Topic', [el('span', { textContent: r.topic }), r.demo ? ' ' : null, r.demo ? el('span', { className: 'tag', textContent: 'Demo data' }) : null, r.notes ? el('p', { className: 'muted small', textContent: r.notes.length > 160 ? `${r.notes.slice(0, 157)}...` : r.notes }) : null], 'topic'),
         cell('Prep', [T.mmss(Math.round(r.prepUsedMs / 1000))]),
         cell('Speech', [T.mmss(Math.floor(r.speechMs / 1000)), outcome.tone === 'within' ? null : el('span', { className: 'over', textContent: ` ${outcome.text}` })]),
-        cell('Score', [avg === null ? 'Not scored' : avg.toFixed(1), scoreDetail]),
+        cell('Score', avg === null ? ['Not scored'] : [avg.toFixed(1), scoreDetails(r)]),
         cell('', [listen, del], 'row-actions'),
       ]);
       if (r.demo) row.querySelector('.tag').dataset.tone = 'demo';
@@ -1633,6 +1616,19 @@ function drawLog() {
       return row;
     }),
   );
+}
+
+function scoreDetails(r) {
+  const { categories, scale } = formats.ballot;
+  const summary = el('summary', { textContent: 'Scores' });
+  summary.setAttribute('aria-label', `Scores for the round on ${T.localDateTime(r.at)}`);
+  const item = (label, value) => el('li', { textContent: `${label}: ${value == null ? 'Not scored' : `${value} out of ${scale.max}`}` });
+  const items = categories.map(({ id, label }) => item(label, r.scores[id]));
+  // Older categories still count towards the average, even when only their ids remain.
+  for (const [id, value] of Object.entries(r.scores)) {
+    if (value !== null && !categories.some((c) => c.id === id)) items.push(item(id, value));
+  }
+  return el('details', {}, [summary, el('ul', {}, items)]);
 }
 
 // Export and Delete all ------------------------------------------------------------------------------------------
