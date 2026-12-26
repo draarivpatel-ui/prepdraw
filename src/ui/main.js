@@ -1602,10 +1602,33 @@ function drawLog() {
         td.dataset.label = label;
         return td;
       };
+      const note = r.notes
+        ? (() => {
+            const long = r.notes.length > 160;
+            const p = el('p', {
+              className: 'muted small',
+              textContent: long ? r.notes.slice(0, 157) + '...' : r.notes,
+            });
+            if (!long) return p;
+            const btn = el('button', {
+              type: 'button',
+              className: 'btn btn-quiet',
+              textContent: 'Show full note',
+            });
+            btn.setAttribute('aria-expanded', 'false');
+            btn.addEventListener('click', () => {
+              const expanded = btn.getAttribute('aria-expanded') === 'true';
+              btn.setAttribute('aria-expanded', String(!expanded));
+              btn.textContent = expanded ? 'Show full note' : 'Show less';
+              p.textContent = expanded ? r.notes.slice(0, 157) + '...' : r.notes;
+            });
+            return el('div', {}, [p, btn]);
+          })()
+        : null;
       const row = el('tr', {}, [
         cell('Date', [el('time', { dateTime: r.at, textContent: T.localDateTime(r.at) })]),
         cell('Format', [r.format.name]),
-        cell('Topic', [el('span', { textContent: r.topic }), r.demo ? ' ' : null, r.demo ? el('span', { className: 'tag', textContent: 'Demo data' }) : null, r.notes ? el('p', { className: 'muted small', textContent: r.notes.length > 160 ? `${r.notes.slice(0, 157)}...` : r.notes }) : null], 'topic'),
+        cell('Topic', [el('span', { textContent: r.topic }), r.demo ? ' ' : null, r.demo ? el('span', { className: 'tag', textContent: 'Demo data' }) : null, note], 'topic'),
         cell('Prep', [T.mmss(Math.round(r.prepUsedMs / 1000))]),
         cell('Speech', [T.mmss(Math.floor(r.speechMs / 1000)), outcome.tone === 'within' ? null : el('span', { className: 'over', textContent: ` ${outcome.text}` })]),
         cell('Score', [avg === null ? 'Not scored' : avg.toFixed(1)]),
