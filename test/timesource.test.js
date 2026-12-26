@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createTimer, pause, resume, start, view } from '../src/engine/clock.js';
 import { makeTimeSource } from '../src/ui/timesource.js';
 
 test('the page clock is steady while the wall clock is nudged by less than 2 seconds', () => {
@@ -26,8 +27,40 @@ test('after a laptop sleep (performance.now stood still) the clock re-anchors to
   assert.equal(src.resync(), false);
 });
 
-test('a timer started before a sleep shows the wall-clock elapsed time after it', async () => {
-  const { createTimer, start, view } = await import('../src/engine/clock.js');
+test('a backward wall correction cannot rewind prep or hide the next sleep', () => {
+  let perf = 0;
+  let wall = 1_700_000_000_000;
+  const src = makeTimeSource({ perfNow: () => perf, timeOrigin: wall, dateNow: () => wall });
+  const prep = start(createTimer({ durationMs: 30 * 60 * 1000 }), src.now());
+  perf += 60_000;
+  wall += 60_000;
+  assert.equal(view(prep, src.now()).countdown, '29:00');
+  wall -= 3_600_000;
+  perf += 1000;
+  wall += 1000;
+  assert.equal(view(prep, src.now()).countdown, '28:59');
+  wall += 5 * 60_000;
+  assert.equal(view(prep, src.now()).countdown, '23:59');
+  const reload = makeTimeSource({ perfNow: () => 0, timeOrigin: wall + 3_600_000, dateNow: () => wall });
+  assert.equal(view(src.forStorage({ phase: 'prep', prep }).prep, reload.now()).countdown, '23:59');
+});
+
+test('a paused timer saved at a backward adjustment resumes correctly after reload', () => {
+  let wall = 1_700_000_000_000;
+  let saved;
+  const prep = pause(start(createTimer({ durationMs: 60_000 }), wall - 10_000), wall);
+  const src = makeTimeSource({
+    perfNow: () => 0, timeOrigin: wall, dateNow: () => wall,
+    onRollback: () => { saved = src.forStorage({ phase: 'prep', prep }); },
+  });
+  src.now();
+  wall -= 60_000;
+  src.resync();
+  assert.equal(view(resume(saved.prep, wall), wall + 1000).countdown, '0:49');
+  assert.equal(prep.pausedAt, wall + 60_000);
+});
+
+test('a timer started before a sleep shows the wall-clock elapsed time after it', () => {
   let perf = 0;
   let wall = 1_700_000_000_000;
   const src = makeTimeSource({ perfNow: () => perf, timeOrigin: wall, dateNow: () => wall });

@@ -22,7 +22,9 @@ import { byId, el, nextFrame, reducedMotion, typingInto } from './dom.js';
 import * as motion from './motion.js';
 import * as sound from './sound.js';
 
-const clock = makeTimeSource();
+const clock = makeTimeSource({ onRollback: () => {
+  if (app.round) saveRound();
+} });
 const now = () => clock.now();
 
 const VIEWS = ['round', 'topics', 'log', 'settings'];
@@ -109,7 +111,7 @@ function saveSettings(patch) {
 
 function saveRound() {
   try {
-    if (app.round) app.store.current.set(app.round);
+    if (app.round) app.store.current.set(clock.forStorage(app.round));
     else app.store.current.clear();
   } catch (e) {
     warn(e && e.message ? e.message : MESSAGES.unavailable);
