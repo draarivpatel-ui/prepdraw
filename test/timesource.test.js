@@ -71,6 +71,7 @@ test('a clock that is set back and then right again costs no prep', () => {
 for (const [name, jumps, countdown] of [
   ['three seconds too far', [-3_600_000, 3_603_000], '28:55'],
   ['four seconds short', [-3_600_000, 3_596_000], '28:58'],
+  ['half a minute short after an hour', [-3_600_000, 3_570_000], '28:58'],
   ['only one of two steps', [-3_600_000, -3_600_000, 3_600_000], '28:57'],
   ['the first of two different steps', [-3_600_000, -300_000, 3_600_000], '28:57'],
   ['two steps at once', [-3_600_000, -3_600_000, 7_200_000], '28:57'],
