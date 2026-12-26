@@ -6,7 +6,7 @@
 import formats from '../engine/formats-data.js';
 import { takeCues, view } from '../engine/clock.js';
 import { customPreset, getPreset, listPresets, prepCuesFor, ruleInfo } from '../engine/formats.js';
-import { BankError, drawTopics, mergeTopics, normalizeTags, parseTopics, readTopicFile, removeTopic, restoreTopic, topicId, topicKey } from '../engine/bank.js';
+import { BankError, LIMITS, drawTopics, mergeTopics, normalizeTags, parseTopics, readTopicFile, removeTopic, restoreTopic, topicId, topicKey } from '../engine/bank.js';
 import { newRoundId, roundAverage, setNotes, setScore, trend } from '../engine/ballot.js';
 import { MESSAGES, PREFIX, openStore } from '../engine/store.js';
 import { exportFileName, toCSV, toJSON } from '../engine/export.js';
@@ -1342,7 +1342,7 @@ function droppedWords(dropped, merged) {
   const bits = [];
   if (merged.duplicate) bits.push(`${T.count(merged.duplicate, 'topic was', 'topics were')} already in your bank`);
   if (dropped.duplicate) bits.push(`${T.count(dropped.duplicate, 'repeat')} skipped`);
-  if (dropped.tooLong) bits.push(`${T.count(dropped.tooLong, 'line')} longer than 400 characters skipped`);
+  if (dropped.tooLong) bits.push(`${T.count(dropped.tooLong, 'line')} longer than ${LIMITS.topicChars} characters skipped`);
   if (dropped.overLimit || merged.overLimit) bits.push(`${dropped.overLimit + merged.overLimit} over the limit of topics skipped`);
   return bits.length ? `${bits.join(', ')}.` : '';
 }
@@ -1351,7 +1351,8 @@ async function addParsed(parsed, emptyMessage, notice = null) {
   const lines = [];
   if (notice) lines.push(notice.message);
   if (parsed.topics.length === 0) {
-    lines.push(droppedWords(parsed.dropped, { duplicate: 0, overLimit: 0 }) || emptyMessage);
+    const { tooLong } = parsed.dropped;
+    lines.push(tooLong ? `${T.count(tooLong, 'line')} skipped for being too long. Put one topic per line, with at most ${LIMITS.topicChars} characters per topic.` : emptyMessage);
     result(lines, 'caution');
     return false;
   }
