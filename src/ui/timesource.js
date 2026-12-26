@@ -24,8 +24,8 @@ export function makeTimeSource({
   // Every time the clock was set back and not yet put right again, as a positive length.
   let setBack = [];
   const total = () => setBack.reduce((sum, ms) => sum + ms, 0);
-  // A person who puts a clock right by hand misses by a few seconds, so a large step gets more room.
-  const near = (gap, ms) => Math.abs(gap - ms) <= Math.max(thresholdMs, Math.min(60_000, ms / 10));
+  // A person who puts a clock right by hand misses by a few seconds.
+  const near = (gap, ms) => Math.abs(gap - ms) <= Math.max(thresholdMs, 5000);
   const resync = () => {
     const gap = dateNow() - (offset + perfNow() - total());
     if (Math.abs(gap) <= thresholdMs) return false;
