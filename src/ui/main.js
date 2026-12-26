@@ -1581,12 +1581,12 @@ function drawLog() {
     );
   }
   const body = byId('log-rows');
-  const focusedNote = body.querySelector('.topic button:focus')?.id;
+  const focusedControl = body.querySelector(':focus')?.id;
   body.replaceChildren(
     ...rounds.map((r) => {
       const avg = roundAverage(r);
       const outcome = T.speechOutcome(r);
-      const del = el('button', { type: 'button', className: 'btn btn-quiet', textContent: 'Delete' });
+      const del = el('button', { id: `log-delete-${r.id}`, type: 'button', className: 'btn btn-quiet', textContent: 'Delete' });
       del.setAttribute('aria-label', `Delete the round on ${T.localDateTime(r.at)}`);
       del.addEventListener('click', async () => {
         // Its recording goes with it; both come back on Undo.
@@ -1616,7 +1616,7 @@ function drawLog() {
           renderLog();
         });
       });
-      const listen = app.recordingIds.has(r.id) ? el('button', { type: 'button', className: 'btn btn-quiet', textContent: 'Listen' }) : null;
+      const listen = app.recordingIds.has(r.id) ? el('button', { id: `log-listen-${r.id}`, type: 'button', className: 'btn btn-quiet', textContent: 'Listen' }) : null;
       if (listen) {
         listen.setAttribute('aria-label', `Listen to the recording of the round on ${T.localDateTime(r.at)}`);
         listen.addEventListener('click', () => openLogPlayer(r));
@@ -1641,12 +1641,12 @@ function drawLog() {
       return row;
     }),
   );
-  if (focusedNote) document.getElementById(focusedNote)?.focus();
+  if (focusedControl) document.getElementById(focusedControl)?.focus();
 }
 
 function scoreDetails(r) {
   const { categories, scale } = formats.ballot;
-  const summary = el('summary', { textContent: 'Scores' });
+  const summary = el('summary', { id: `log-summary-${r.id}`, textContent: 'Scores' });
   summary.setAttribute('aria-label', `Scores for the round on ${T.localDateTime(r.at)}`);
   const item = (label, value) => el('li', { textContent: `${label}: ${value == null ? 'Not scored' : `${value} out of ${scale.max}`}` });
   const items = categories.map(({ id, label }) => item(label, r.scores[id]));
@@ -1654,7 +1654,9 @@ function scoreDetails(r) {
   for (const [id, value] of Object.entries(r.scores)) {
     if (value !== null && !categories.some((c) => c.id === id)) items.push(item(id, value));
   }
-  return el('details', {}, [summary, el('ul', {}, items)]);
+  const id = `log-scores-${r.id}`;
+  const open = document.getElementById(id)?.hasAttribute('open') ?? false;
+  return el('details', { id, open }, [summary, el('ul', {}, items)]);
 }
 
 // Export and Delete all ------------------------------------------------------------------------------------------
