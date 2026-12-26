@@ -529,9 +529,16 @@ function roundInProgress(kv, tab, channel = null) {
       .filter((k) => k === 'current' || k.startsWith('current:'))
       .map((slot) => ({ slot, round: read(slot) }))
       .filter(({ round }) => round !== null);
+  // If session storage is full, keep the slot on this page so every edit updates the same draft.
+  let unsavedNote = null;
+  const readNote = () => unsavedNote ?? tab.get('round', null);
+  const forgetNote = () => {
+    unsavedNote = null;
+    tab.remove('round');
+  };
   /** This tab's slot, while it is empty or still holds this tab's round. */
   const mine = () => {
-    const own = tab.get('round', null);
+    const own = readNote();
     if (!own || typeof own.slot !== 'string') return null;
     const there = read(own.slot);
     return there && idOf(there) !== own.id ? null : { ...own, round: there };
@@ -555,10 +562,12 @@ function roundInProgress(kv, tab, channel = null) {
   };
   if (channel) channel.addEventListener('message', onMessage);
   const note = (slot, round) => {
+    const next = { slot, id: idOf(round) };
     try {
-      tab.set('round', { slot, id: idOf(round) });
+      tab.set('round', next);
+      unsavedNote = null;
     } catch {
-      // Without the note a refresh takes up the newest round instead of this one.
+      unsavedNote = next;
     }
   };
   const write = (slot, round) => {
@@ -595,6 +604,7 @@ function roundInProgress(kv, tab, channel = null) {
   return {
     probe,
     stop,
+    forgetNote,
     api: {
       /**
        * The round to go on with: this tab's own, or else the newest one saved, which moves to this tab.
@@ -604,7 +614,7 @@ function roundInProgress(kv, tab, channel = null) {
         const own = mine();
         if (own && heldByOthers.has(own.slot)) {
           // A duplicated tab inherited the original's note. Never use it to save or discard the original.
-          tab.remove('round');
+          forgetNote();
           if (own.round && !finished(own.round)) {
             try {
               write(newSlot(), own.round);
@@ -640,7 +650,7 @@ function roundInProgress(kv, tab, channel = null) {
       /** Forgets this tab's round, and no other tab's. */
       clear() {
         const own = mine();
-        tab.remove('round');
+        forgetNote();
         if (own) kv.remove(own.slot);
       },
       /** The ids of every round in progress, in any tab. */
@@ -649,7 +659,7 @@ function roundInProgress(kv, tab, channel = null) {
       },
       /** True when another tab has a copy of this round too. @param {string} id */
       shared(id) {
-        const own = tab.get('round', null);
+        const own = readNote();
         return all().some(({ slot, round }) => round.id === id && !(own && own.slot === slot));
       },
       /**
@@ -658,7 +668,7 @@ function roundInProgress(kv, tab, channel = null) {
        * @param {string | null} key
        */
       taken(key) {
-        const own = tab.get('round', null);
+        const own = readNote();
         return !!own && key === PREFIX + own.slot && !kv.keys().includes(own.slot) && this.ids().includes(own.id);
       },
     },
@@ -967,6 +977,7 @@ export async function openStore({ storage = null, session = null, indexedDB = nu
       }
       try {
         kv.clearAll();
+        current.forgetNote();
         tab.clearAll();
       } catch {
         failed.push('settings');

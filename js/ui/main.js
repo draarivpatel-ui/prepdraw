@@ -18,7 +18,7 @@ import { runTicker } from './ticker.js';
 import { makeTimeSource } from './timesource.js';
 import * as R from './round.js';
 import * as T from './text.js';
-import { byId, el, nextFrame, reducedMotion, typingInto } from './dom.js';
+import { byId, el, focusAfterUndo, nextFrame, reducedMotion, typingInto } from './dom.js';
 import * as motion from './motion.js';
 import * as sound from './sound.js';
 
@@ -28,7 +28,6 @@ const clock = makeTimeSource({ onWallChange: () => {
 const now = () => clock.now();
 
 const VIEWS = ['round', 'topics', 'log', 'settings'];
-const PRESET_TAG = { 'uil-informative': 'informative', 'uil-persuasive': 'persuasive', 'nsda-usx': 'domestic', 'tfa-usx': 'domestic', 'nsda-ix': 'international', 'tfa-ix': 'international' };
 const RULE_NAMES = {
   division: 'Division',
   draw: 'Cards drawn',
@@ -70,7 +69,7 @@ const app = {
   busy: false,
   tagFilter: '',
   toastTimer: 0,
-  /** @type {null | (() => void | Promise<void>)} */ undo: null,
+  /** @type {null | ((event: MouseEvent) => void | Promise<void>)} */ undo: null,
   lastAnnounced: '',
   highlight: '',
   offline: 'checking',
@@ -182,11 +181,6 @@ function toast(text, undo = null, ms = undo ? 8000 : 4000) {
     t.hidden = true;
     app.undo = null;
   }, ms);
-}
-
-// The user may have moved on while storage was putting the item back.
-function focusAfterUndo(target) {
-  if (document.activeElement === document.body || document.activeElement === byId('toast-undo')) target.focus();
 }
 
 // Routing --------------------------------------------------------------------------------------------------------
@@ -360,18 +354,6 @@ function tagCounts() {
   return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]));
 }
 
-/** The tags a deal uses: the user's pick, or for "auto" the preset's natural tag when the bank has enough of it. */
-function drawTags(preset) {
-  const pick = app.settings.drawFrom;
-  if (pick === 'all') return [];
-  // A picked tag that no topic has any more counts as "auto", which is what the list then shows.
-  if (pick && pick !== 'auto' && app.bank.some((t) => t.tags.includes(pick))) return [pick];
-  const natural = PRESET_TAG[preset.id];
-  if (!natural) return [];
-  const n = app.bank.filter((t) => t.tags.includes(natural)).length;
-  return n >= preset.draw ? [natural] : [];
-}
-
 function renderDeck(preset) {
   const n = app.bank.length;
   byId('deck-empty').hidden = n > 0;
@@ -379,13 +361,13 @@ function renderDeck(preset) {
   byId('draw-from-field').hidden = n === 0;
   byId('deck-count').textContent = n === 0 ? '' : `${T.count(n, 'topic')} in your bank.`;
   const sel = byId('draw-from');
-  const natural = PRESET_TAG[preset.id];
+  const natural = R.PRESET_TAG[preset.id];
   const naturalCount = natural ? app.bank.filter((t) => t.tags.includes(natural)).length : 0;
   const opts = [];
   if (natural && naturalCount >= preset.draw) opts.push(['auto', `Matched to the format: ${natural}, ${T.count(naturalCount, 'topic')}`]);
   else opts.push(['auto', `All topics, ${n}`]);
   opts.push(['all', `All topics, ${n}`]);
-  for (const [tag, c] of tagCounts()) opts.push([tag, `Tagged ${tag}, ${T.count(c, 'topic')}`]);
+  for (const [tag, c] of tagCounts()) opts.push([R.drawTagValue(tag), `Tagged ${tag}, ${T.count(c, 'topic')}`]);
   const seen = new Set();
   sel.replaceChildren();
   for (const [value, label] of opts) {
@@ -407,7 +389,7 @@ function renderDeck(preset) {
  */
 function planDeal() {
   const preset = currentPreset();
-  const tags = drawTags(preset);
+  const tags = R.drawTags(preset, app.bank, app.settings.drawFrom);
   const { cards, available } = drawTopics(app.bank, preset.draw, { tags, avoid: recentIds() });
   return { preset, tags, available, cards: cards.length < preset.draw ? null : cards };
 }
@@ -608,7 +590,7 @@ function renderSourceCount() {
 
 function renderCueList(timer) {
   const list = byId('prep-cues');
-  const key = `${timer.fired}|${timer.durationMs}|${timer.cues.map((c) => `${c.id}@${c.atMs}`).join(',')}`;
+  const key = T.prepCueListKey(timer);
   if (list.dataset.key === key) return;
   list.dataset.key = key;
   list.replaceChildren();
@@ -1106,14 +1088,14 @@ async function deleteRecording(roundId, after) {
   }
   app.recordingIds.delete(roundId);
   await after();
-  toast('Recording deleted.', async () => {
+  toast('Recording deleted.', async (event) => {
     try {
       await app.store.recordings.put(rec);
       app.recordingIds.add(roundId);
     } catch (e) {
       warn(e && e.message ? e.message : MESSAGES.quota);
     }
-    await after();
+    await after(event);
   });
 }
 
@@ -1481,7 +1463,7 @@ function renderTopics() {
           toast('That topic was already gone.');
           return;
         }
-        toast('Topic removed.', async () => {
+        toast('Topic removed.', async (event) => {
           try {
             await changeBank((bank) => restoreTopic(bank, removed, at));
           } catch (e) {
@@ -1490,7 +1472,7 @@ function renderTopics() {
           }
           renderTopics();
           const index = shownTopics().findIndex((topic) => topic.text === removed.text);
-          focusAfterUndo(list.children[index]?.querySelector('button') ?? filter);
+          focusAfterUndo(list.children[index]?.querySelector('button') ?? filter, event);
         });
       });
       return el('li', {}, [el('div', {}, [el('span', { textContent: t.text }), el('div', { className: 'tags' }, t.tags.map((g) => el('span', { className: 'tag', textContent: g })))]), remove]);
@@ -1609,7 +1591,7 @@ function drawLog() {
         if (app.playing && app.playing.id === r.id) closeLogPlayer();
         renderLog();
         focusTitle('log-title');
-        toast('Round deleted.', async () => {
+        toast('Round deleted.', async (event) => {
           try {
             const back = await app.store.rounds.add(r);
             app.rounds = [...app.rounds, back].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
@@ -1621,7 +1603,7 @@ function drawLog() {
             warn(e && e.message ? e.message : MESSAGES.quota);
           }
           renderLog();
-          focusAfterUndo(document.getElementById(`log-delete-${r.id}`) ?? byId('log-title'));
+          focusAfterUndo(document.getElementById(`log-delete-${r.id}`) ?? byId('log-title'), event);
         });
       });
       const listen = app.recordingIds.has(r.id) ? el('button', { id: `log-listen-${r.id}`, type: 'button', className: 'btn btn-quiet', textContent: 'Listen' }) : null;
@@ -2035,11 +2017,11 @@ function wire() {
     if (!shown.length) return;
     download('prepdraw-topics.txt', shown.map((t) => t.text).join('\n') + '\n', 'text/plain;charset=utf-8');
   });
-  byId('toast-undo').addEventListener('click', async () => {
+  byId('toast-undo').addEventListener('click', async (event) => {
     const undo = app.undo;
     app.undo = null;
     byId('toast').hidden = true;
-    if (undo) await undo();
+    if (undo) await undo(event);
   });
   byId('ballot-rec-download').addEventListener('click', async () => {
     const rec = await getRecording(app.round && app.round.id);
@@ -2048,10 +2030,10 @@ function wire() {
   byId('ballot-rec-delete').addEventListener('click', () => {
     if (!app.round) return;
     const id = app.round.id;
-    deleteRecording(id, async () => {
+    deleteRecording(id, async (event) => {
       if (app.round && app.round.id === id) {
         await renderBallotRecording();
-        if (!byId('ballot-audio').hidden) focusAfterUndo(byId('ballot-audio'));
+        if (event && !byId('ballot-audio').hidden) focusAfterUndo(byId('ballot-audio'), event);
       }
     });
   });

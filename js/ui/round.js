@@ -13,6 +13,25 @@ export const ROUND_VERSION = 1;
 export const PHASES = Object.freeze(['draw', 'prep', 'speech', 'ballot']);
 const OUTLINE_MAX = 2000;
 
+export const PRESET_TAG = { 'uil-informative': 'informative', 'uil-persuasive': 'persuasive', 'nsda-usx': 'domestic', 'tfa-usx': 'domestic', 'nsda-ix': 'international', 'tfa-ix': 'international' };
+
+// A colon cannot occur in a normalized tag. Keep all other saved tag selections as they were.
+export function drawTagValue(tag) {
+  return tag === 'all' || tag === 'auto' ? `tag:${tag}` : tag;
+}
+
+/** The tags a deal uses: the user's pick, or for "auto" the preset's natural tag when the bank has enough of it. */
+export function drawTags(preset, bank, pick) {
+  if (pick === 'all') return [];
+  // A picked tag that no topic has any more counts as "auto", which is what the list then shows.
+  const tag = pick === 'tag:all' || pick === 'tag:auto' ? pick.slice(4) : pick;
+  if (tag && pick !== 'auto' && bank.some((t) => t.tags.includes(tag))) return [tag];
+  const natural = PRESET_TAG[preset.id];
+  if (!natural) return [];
+  const n = bank.filter((t) => t.tags.includes(natural)).length;
+  return n >= preset.draw ? [natural] : [];
+}
+
 /**
  * The numbers of a preset that a round keeps (so a round survives an edit to formats.json mid-round).
  * @param {any} p a preset from formats.getPreset or formats.customPreset

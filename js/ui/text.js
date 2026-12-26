@@ -104,3 +104,8 @@ export function settingsStatus(storage, pending) {
   if (Object.keys(pending).length) return 'Not saved. Keep this page open and try again.';
   return storage === 'localstorage' ? 'Saved on this device.' : 'Changed for this visit only.';
 }
+
+/** What changes the prep milestone list between ticks and rounds. */
+export function prepCueListKey(timer) {
+  return JSON.stringify([timer.fired, timer.durationMs, timer.cues]);
+}

@@ -82,3 +82,11 @@ export function typingInto(target, key) {
   if ((key === ' ' || key === 'Enter') && target.closest('button, a, summary')) return true;
   return false;
 }
+
+// The user may have moved on while storage was putting the item back.
+export function focusAfterUndo(target, event) {
+  const doc = target.ownerDocument;
+  if (doc.activeElement !== doc.body && doc.activeElement !== doc.getElementById('toast-undo')) return;
+  // Keyboard activation has detail zero. A click or tap should leave the page where it is.
+  target.focus({ preventScroll: event.detail > 0 });
+}

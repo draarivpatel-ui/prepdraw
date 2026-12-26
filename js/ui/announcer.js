@@ -17,7 +17,7 @@
  * @param {number} [options.gatherMs]
  * @param {number} [options.holdMs]
  */
-export function makeAnnouncer({ write, now = () => Date.now(), setTimer = (fn, ms) => setTimeout(fn, ms), gatherMs = 30, holdMs = 1000 }) {
+export function makeAnnouncer({ write, now = () => performance.now(), setTimer = (fn, ms) => setTimeout(fn, ms), gatherMs = 30, holdMs = 1000 }) {
   /** @type {Map<string, string>} */
   const waiting = new Map();
   let timer = null;
