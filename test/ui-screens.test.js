@@ -350,8 +350,10 @@ test('Undo of a removed topic brings that topic back and keeps the topics added 
     await click(page, '#t-list li:nth-child(2) button');
     await wait(page, `document.querySelectorAll('#t-list li').length === 2 && !document.getElementById('toast').hidden`);
     await addTopics(page, ['Invented topic D?'], 3);
-    await click(page, '#toast-undo');
+    await page.evaluate(`document.getElementById('toast-undo').focus()`);
+    await press(page, 'Enter');
     await wait(page, `[...document.querySelectorAll('#t-list li')].some((li) => li.textContent.includes('Invented topic B?'))`);
+    assert.equal(await page.evaluate(`document.activeElement.closest('li')?.querySelector('span').textContent`), 'Invented topic B?');
     assert.deepEqual(await listed(page), ['Invented topic A?', 'Invented topic B?', 'Invented topic C?', 'Invented topic D?']);
     await reload(page);
     assert.deepEqual((await listed(page)).sort(), ['Invented topic A?', 'Invented topic B?', 'Invented topic C?', 'Invented topic D?'], 'all four are saved');
@@ -493,6 +495,12 @@ test('Log redraw keeps keyboard focus on the same round and control during Undo'
       focused.push(await page.evaluate(`document.activeElement === document.querySelector('#log-rows tr:nth-child(2) ${selector}')`));
     }
     assert.deepEqual(focused, [true, true, true]);
+    await click(page, '#log-delete-demo4');
+    await wait(page, `document.querySelectorAll('#log-rows tr').length === 5`);
+    await page.evaluate(`document.getElementById('toast-undo').focus()`);
+    await press(page, 'Enter');
+    await wait(page, `document.querySelectorAll('#log-rows tr').length === 6`);
+    assert.equal(await active(page), 'log-delete-demo4');
     assert.deepEqual(await pageErrors(page), []);
   } finally {
     await chrome.close();
