@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { build } from '../tools/build.js';
 import { startServer } from '../tools/serve.js';
 import { browserSkip, launchChrome, watchPage } from '../tools/e2e/chrome.js';
-import { click, goto, pageErrors, reload, seedDemoRounds, trapErrors, wait } from '../tools/e2e/app.js';
+import { click, goto, pageErrors, press, reload, seedDemoRounds, trapErrors, wait } from '../tools/e2e/app.js';
 import { REPO_ROOT } from './helpers/formats.js';
 import { scratchDir } from './helpers/scratch.js';
 
@@ -87,6 +87,67 @@ test('the Log downloads JSON and CSV files, with local dates and the reader\'s d
     assert.ok(rows.some((r) => r.includes(',Over 7:00 by 0:13,')), 'the overtime words are in the CSV');
     assert.deepEqual(await pageErrors(page), []);
     assert.deepEqual(watch.requests.filter((u) => !u.startsWith(srv.url) && !u.startsWith('blob:')), []);
+  } finally {
+    await chrome.close();
+  }
+});
+
+test('Download shown topics saves the current questions in order after filtering, removal and Undo', { skip, timeout: 60000 }, async () => {
+  const chrome = await launchChrome({ width: 320, height: 900 });
+  const { page } = chrome;
+  try {
+    const folder = join(dir, 'topics');
+    await mkdir(folder);
+    await trapErrors(page);
+    await goto(page, `${srv.url}app/#topics`);
+    const disabled = () => page.evaluate(`document.getElementById('t-download').disabled`);
+    assert.equal(await disabled(), true);
+    const add = async (tag, questions) => {
+      await page.evaluate(`document.getElementById('t-tags').value = ${JSON.stringify(tag)}`);
+      await page.evaluate(`document.getElementById('t-paste').value = ${JSON.stringify(questions.join('\n'))}`);
+      await click(page, '#t-add');
+      await wait(page, `!document.getElementById('t-paste').value`);
+    };
+    const check = async (expected) => {
+      const shown = await page.evaluate(`[...document.querySelectorAll('#t-list li > div > span')].map((s) => s.textContent)`);
+      assert.deepEqual(shown, expected);
+      assert.deepEqual(await downloadVia(chrome, page, '#t-download', folder), {
+        name: 'prepdraw-topics.txt', text: expected.join('\n') + '\n',
+      });
+    };
+    const first = 'Will caf\u00e9s stay open later?';
+    const second = 'Can buses run more often?';
+    const other = 'Will trade grow?';
+    await add('domestic', [first, second]);
+    await add('international', [other]);
+    assert.equal(await disabled(), false);
+    await check([first, second, other]);
+    await page.evaluate(`(() => {
+      const filter = document.getElementById('t-filter');
+      filter.focus();
+      filter.value = 'domestic';
+      filter.dispatchEvent(new Event('change'));
+    })()`);
+    await press(page, 'Tab');
+    assert.equal(await page.evaluate('document.activeElement.id'), 't-download');
+    await check([first, second]);
+    assert.equal(await page.evaluate('document.activeElement.id'), 't-download');
+    const remove = async (question) => {
+      await click(page, '#t-list li:first-child button');
+      await wait(page, `!document.getElementById('t-list').textContent.includes(${JSON.stringify(question)}) && !document.getElementById('toast').hidden`);
+    };
+    await remove(first);
+    await check([second]);
+    await click(page, '#toast-undo');
+    await wait(page, `document.querySelectorAll('#t-list li').length === 2`);
+    await check([first, second]);
+    await remove(first);
+    await remove(second); // The last domestic topic is gone, so the filter returns to All topics.
+    await check([other]);
+    await remove(other);
+    assert.equal(await disabled(), true);
+    assert.equal(await page.evaluate('document.activeElement.id'), 't-paste');
+    assert.deepEqual(await pageErrors(page), []);
   } finally {
     await chrome.close();
   }

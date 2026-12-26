@@ -1429,6 +1429,10 @@ async function addStarter() {
   }
 }
 
+function shownTopics() {
+  return app.tagFilter ? app.bank.filter((t) => t.tags.includes(app.tagFilter)) : app.bank;
+}
+
 function renderTopics() {
   byId('topics-count').textContent = app.bank.length ? `${T.count(app.bank.length, 'topic')} on this device.` : 'No topics yet.';
   const src = byId('t-sources');
@@ -1446,7 +1450,8 @@ function renderTopics() {
   filter.replaceChildren(new Option(`All topics, ${app.bank.length}`, '', false, app.tagFilter === ''), ...tags.map(([t, c]) => new Option(`Tagged ${t}, ${c}`, t, false, t === app.tagFilter)));
   filter.hidden = app.bank.length === 0;
   const list = byId('t-list');
-  const shown = app.tagFilter ? app.bank.filter((t) => t.tags.includes(app.tagFilter)) : app.bank;
+  const shown = shownTopics();
+  byId('t-download').disabled = shown.length === 0;
   list.replaceChildren(
     ...shown.map((t) => {
       const remove = el('button', { type: 'button', className: 'btn btn-quiet', textContent: 'Remove' });
@@ -1466,7 +1471,7 @@ function renderTopics() {
           return;
         }
         renderTopics();
-        byId('t-filter').focus();
+        byId(filter.hidden ? 't-paste' : 't-filter').focus();
         if (!removed) {
           toast('That topic was already gone.');
           return;
@@ -2014,6 +2019,11 @@ function wire() {
   byId('t-filter').addEventListener('change', () => {
     app.tagFilter = byId('t-filter').value;
     renderTopics();
+  });
+  byId('t-download').addEventListener('click', () => {
+    const shown = shownTopics();
+    if (!shown.length) return;
+    download('prepdraw-topics.txt', shown.map((t) => t.text).join('\n') + '\n', 'text/plain;charset=utf-8');
   });
   byId('toast-undo').addEventListener('click', async () => {
     const undo = app.undo;

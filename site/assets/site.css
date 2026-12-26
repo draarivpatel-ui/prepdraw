@@ -1645,6 +1645,10 @@ details > summary:active {
   margin-bottom: var(--space-sm);
 }
 
+.list-head .actions {
+  min-width: 0;
+}
+
 .sources-list {
   margin: 0;
   padding-left: var(--space-lg);
