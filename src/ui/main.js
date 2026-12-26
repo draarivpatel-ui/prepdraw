@@ -1981,6 +1981,17 @@ function wire() {
     app.tagFilter = byId('t-filter').value;
     renderTopics();
   });
+  byId('t-download').addEventListener('click', () => {
+    const shown = app.bank.filter(
+      (t) => !app.tagFilter || (t.tags ?? []).includes(app.tagFilter),
+    );
+    if (!shown.length) return;
+    download(
+      'prepdraw-topics.txt',
+      shown.map((t) => t.text).join('\n') + '\n',
+      'text/plain',
+    );
+  });
   byId('toast-undo').addEventListener('click', async () => {
     const undo = app.undo;
     app.undo = null;
