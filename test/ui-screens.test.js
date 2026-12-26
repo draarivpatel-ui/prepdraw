@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { A11Y_CHECK } from '../tools/e2e/a11y.js';
 import { click, goto, mouseClick, pageErrors, press, reload, shiftRound, wait } from '../tools/e2e/app.js';
-import { active, addTopics, advance, heard, hold, listed, openRoom, openSecondTab, SAME_ID, saveRound, skip, srv, tabTo, text, toBallot, toSpeech } from './helpers/room.js';
+import { active, addTopics, advance, heard, hold, listed, LOGGED, openRoom, openSecondTab, SAME_ID, saveRound, skip, srv, tabTo, text, toBallot, toSpeech, typeNotes } from './helpers/room.js';
 
 test('the contrast and label pass finds nothing on the room at 390 and 1280, light and dark', { skip, timeout: 120000 }, async () => {
   for (const width of [1280, 390]) {
@@ -420,6 +420,56 @@ test('a topic used lately waits its turn, also when its id has a number after it
     await click(page, '#deal');
     await wait(page, `document.querySelectorAll('.card:not(:disabled)').length === 1`);
     assert.equal(await page.evaluate(`document.querySelector('.card-text').textContent`), SAME_ID[0]);
+  } finally {
+    await chrome.close();
+  }
+});
+
+test('long Log notes expand one at a time without losing focus or changing saved notes', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  try {
+    const exact = 'a'.repeat(160);
+    const first = 'b'.repeat(160) + ' Slow down.';
+    const second = 'c'.repeat(161);
+    for (const note of [exact, first, second]) {
+      await click(page, '[data-nav="round"]');
+      await wait(page, `!document.getElementById('view-round').hidden`);
+      await toSpeech(page);
+      await toBallot(page);
+      await typeNotes(page, note);
+      await saveRound(page);
+    }
+    const saved = await page.evaluate(LOGGED);
+    assert.deepEqual(saved.map((r) => r.notes).sort(), [exact, first, second]);
+    const notes = () => page.evaluate(`[...document.querySelectorAll('#log-rows .topic p')].map((p) => p.textContent)`);
+    const preview = (s) => s.slice(0, 157) + '...';
+    assert.deepEqual(await notes(), [preview(second), preview(first), exact]);
+    assert.equal(await page.evaluate(`document.querySelectorAll('#log-rows .topic button').length`), 2);
+    const selector = '#log-rows tr:nth-child(2) .topic button';
+    const check = async (expanded) => {
+      const label = expanded ? 'Show less' : 'Show full note';
+      const state = await page.evaluate(`(() => {
+        const b = document.querySelector('${selector}');
+        return [b.textContent, b.getAttribute('aria-expanded'), b.getAttribute('aria-label'), b.closest('tr').querySelector('time').textContent];
+      })()`);
+      assert.deepEqual(state, [label, String(expanded), label + ' for the round on ' + state[3], state[3]]);
+      assert.deepEqual(await notes(), [preview(second), expanded ? first : preview(first), exact]);
+    };
+    await check(false);
+    await page.evaluate(`document.querySelector('${selector}').focus()`);
+    await press(page, 'Enter');
+    await check(true);
+    assert.equal(await page.evaluate(`document.activeElement === document.querySelector('${selector}')`), true);
+    await click(page, '[data-nav="topics"]');
+    await wait(page, `!document.getElementById('view-topics').hidden`);
+    await click(page, '[data-nav="log"]');
+    await wait(page, `!document.getElementById('view-log').hidden`);
+    await check(true);
+    await mouseClick(page, selector);
+    await check(false);
+    assert.equal(await page.evaluate(`document.activeElement === document.querySelector('${selector}')`), true);
+    assert.deepEqual(await page.evaluate(LOGGED), saved);
+    assert.deepEqual(await pageErrors(page), []);
   } finally {
     await chrome.close();
   }
