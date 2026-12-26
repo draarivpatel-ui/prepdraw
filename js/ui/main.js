@@ -4,9 +4,9 @@
 // Every screen is in site/app/index.html; this file fills, shows and hides them, and never builds markup from text.
 
 import formats from '../engine/formats-data.js';
-import { cuesFrom, takeCues, view } from '../engine/clock.js';
-import { customPreset, getPreset, listPresets, ruleInfo } from '../engine/formats.js';
-import { BankError, drawTopics, mergeTopics, normalizeTags, parseTopics, readTopicFile, removeTopic, restoreTopic, topicId, topicKey } from '../engine/bank.js';
+import { takeCues, view } from '../engine/clock.js';
+import { customPreset, getPreset, listPresets, prepCuesFor, ruleInfo } from '../engine/formats.js';
+import { BankError, LIMITS, drawTopics, mergeTopics, normalizeTags, parseTopics, readTopicFile, removeTopic, restoreTopic, topicId, topicKey } from '../engine/bank.js';
 import { newRoundId, roundAverage, setNotes, setScore, trend } from '../engine/ballot.js';
 import { MESSAGES, PREFIX, openStore } from '../engine/store.js';
 import { exportFileName, toCSV, toJSON } from '../engine/export.js';
@@ -22,7 +22,9 @@ import { byId, el, nextFrame, reducedMotion, typingInto } from './dom.js';
 import * as motion from './motion.js';
 import * as sound from './sound.js';
 
-const clock = makeTimeSource();
+const clock = makeTimeSource({ onWallChange: () => {
+  if (app.round) saveRound();
+} });
 const now = () => clock.now();
 
 const VIEWS = ['round', 'topics', 'log', 'settings'];
@@ -109,7 +111,7 @@ function saveSettings(patch) {
 
 function saveRound() {
   try {
-    if (app.round) app.store.current.set(app.round);
+    if (app.round) app.store.current.set(clock.forStorage(app.round));
     else app.store.current.clear();
   } catch (e) {
     warn(e && e.message ? e.message : MESSAGES.unavailable);
@@ -149,12 +151,6 @@ function currentPreset() {
 /** The prep milestones in force: the user's own, or the defaults, scaled to the preset's prep time. */
 function prepCueSpecs() {
   return app.settings.prepCues || formats.practice.prepCues.map((c) => ({ id: c.id, atSeconds: c.atSeconds, label: c.label }));
-}
-
-function prepCuesFor(preset) {
-  const scale = preset.prepSeconds / formats.practice.prepReferenceSeconds;
-  const specs = prepCueSpecs().map((c) => ({ id: c.id, label: c.label, kind: 'prep', atSeconds: Math.round(c.atSeconds * scale) }));
-  return cuesFrom(specs, preset.prepSeconds * 1000);
 }
 
 // Announcements, tone and toast ------------------------------------------------------------------------------------
@@ -555,7 +551,7 @@ async function choose(index) {
   app.decisionTicker = null;
   app.busy = true;
   const t = now();
-  app.round = R.chooseCard(app.round, index, t, prepCuesFor(app.round.preset));
+  app.round = R.chooseCard(app.round, index, t, prepCuesFor(formats, app.round.preset, prepCueSpecs()));
   saveRound();
   chosen.dataset.chosen = 'true';
   for (const c of cardEls) /** @type {HTMLButtonElement} */ (c).disabled = true;
@@ -639,7 +635,7 @@ function renderPrepClock(v = null) {
   renderCueList(r.prep);
   // Read the clock aloud every five minutes and at one minute, never every second.
   const words = vv.countdown;
-  if (!vv.over && r.prep.status === 'running' && words !== app.lastAnnounced && /^(25|20|15|10|5|1):00$/.test(words)) {
+  if (!vv.over && r.prep.status === 'running' && words !== app.lastAnnounced && T.shouldAnnouncePrep(words)) {
     app.lastAnnounced = words;
     announce(`${T.clockWords(vv.remainingMs)} of prep.`);
   }
@@ -775,7 +771,7 @@ function renderTimecard(r) {
 function renderSpeech() {
   const r = app.round;
   const p = r.preset;
-  const after = p.overtimeMode === 'grace' && p.graceSeconds ? `then ${p.graceSeconds} seconds grace` : 'then finish the sentence';
+  const after = p.overtimeMode === 'grace' && p.graceSeconds ? T.graceWords(p.graceSeconds) : 'then finish the sentence';
   byId('speech-format').textContent = `${p.name}. ${T.mmss(p.speechMaxSeconds)} to speak, ${after}.`;
   byId('speech-topic').textContent = R.chosenTopic(r);
   const running = r.speech.status === 'running';
@@ -1265,9 +1261,7 @@ async function saveBallot() {
     await app.recSaving;
     const record = R.toRecord(app.round, { id: typeof app.round.id === 'string' ? app.round.id : newRoundId(), now: now() });
     // Another tab may have saved this round with other notes or scores. That one stays, and this one goes beside it.
-    const there = await app.store.rounds.get(record.id);
-    const beside = !!there && !sameRecord(there, record);
-    const saved = await app.store.rounds.add(beside ? { ...record, id: newRoundId() } : record);
+    const { saved, there, beside } = await app.store.rounds.saveBallot(record);
     app.rounds = [saved, ...(beside ? [there] : []), ...app.rounds.filter((x) => x.id !== record.id)];
     if (beside) await copyRecording(app.round, saved.id);
     app.round = null;
@@ -1348,7 +1342,7 @@ function droppedWords(dropped, merged) {
   const bits = [];
   if (merged.duplicate) bits.push(`${T.count(merged.duplicate, 'topic was', 'topics were')} already in your bank`);
   if (dropped.duplicate) bits.push(`${T.count(dropped.duplicate, 'repeat')} skipped`);
-  if (dropped.tooLong) bits.push(`${T.count(dropped.tooLong, 'line')} longer than 400 characters skipped`);
+  if (dropped.tooLong) bits.push(`${T.count(dropped.tooLong, 'line')} longer than ${LIMITS.topicChars} characters skipped`);
   if (dropped.overLimit || merged.overLimit) bits.push(`${dropped.overLimit + merged.overLimit} over the limit of topics skipped`);
   return bits.length ? `${bits.join(', ')}.` : '';
 }
@@ -1357,7 +1351,8 @@ async function addParsed(parsed, emptyMessage, notice = null) {
   const lines = [];
   if (notice) lines.push(notice.message);
   if (parsed.topics.length === 0) {
-    lines.push(emptyMessage);
+    const { tooLong } = parsed.dropped;
+    lines.push(tooLong ? `${T.count(tooLong, 'line')} skipped for being too long. Put one topic per line, with at most ${LIMITS.topicChars} characters per topic.` : emptyMessage);
     result(lines, 'caution');
     return false;
   }
@@ -1434,6 +1429,10 @@ async function addStarter() {
   }
 }
 
+function shownTopics() {
+  return app.tagFilter ? app.bank.filter((t) => t.tags.includes(app.tagFilter)) : app.bank;
+}
+
 function renderTopics() {
   byId('topics-count').textContent = app.bank.length ? `${T.count(app.bank.length, 'topic')} on this device.` : 'No topics yet.';
   const src = byId('t-sources');
@@ -1451,7 +1450,8 @@ function renderTopics() {
   filter.replaceChildren(new Option(`All topics, ${app.bank.length}`, '', false, app.tagFilter === ''), ...tags.map(([t, c]) => new Option(`Tagged ${t}, ${c}`, t, false, t === app.tagFilter)));
   filter.hidden = app.bank.length === 0;
   const list = byId('t-list');
-  const shown = app.tagFilter ? app.bank.filter((t) => t.tags.includes(app.tagFilter)) : app.bank;
+  const shown = shownTopics();
+  byId('t-download').disabled = shown.length === 0;
   list.replaceChildren(
     ...shown.map((t) => {
       const remove = el('button', { type: 'button', className: 'btn btn-quiet', textContent: 'Remove' });
@@ -1471,7 +1471,7 @@ function renderTopics() {
           return;
         }
         renderTopics();
-        byId('t-filter').focus();
+        byId(filter.hidden ? 't-paste' : 't-filter').focus();
         if (!removed) {
           toast('That topic was already gone.');
           return;
@@ -1539,6 +1539,24 @@ async function renderLog() {
   if (logRows() !== drawn) drawLog();
 }
 
+function logNote(r) {
+  if (!r.notes) return null;
+  const p = el('p', { className: 'muted small', textContent: r.notes });
+  if (r.notes.length <= 160) return p;
+  const preview = r.notes.slice(0, 157) + '...';
+  const btn = el('button', { id: `note-${r.id}`, type: 'button', className: 'btn btn-quiet' });
+  const show = (expanded) => {
+    p.textContent = expanded ? r.notes : preview;
+    btn.textContent = expanded ? 'Show less' : 'Show full note';
+    btn.setAttribute('aria-expanded', String(expanded));
+    btn.setAttribute('aria-label', `${btn.textContent} for the round on ${T.localDateTime(r.at)}`);
+  };
+  // Keep the same round open when the Log redraws, without saving a display choice in the round.
+  show(document.getElementById(btn.id)?.getAttribute('aria-expanded') === 'true');
+  btn.addEventListener('click', () => show(btn.getAttribute('aria-expanded') !== 'true'));
+  return el('div', {}, [p, btn]);
+}
+
 function drawLog() {
   const rounds = app.rounds;
   byId('log-count').textContent = rounds.length ? `${T.count(rounds.length, 'round')}, kept on this device.` : '';
@@ -1563,6 +1581,7 @@ function drawLog() {
     );
   }
   const body = byId('log-rows');
+  const focusedNote = body.querySelector('.topic button:focus')?.id;
   body.replaceChildren(
     ...rounds.map((r) => {
       const avg = roundAverage(r);
@@ -1611,10 +1630,10 @@ function drawLog() {
       const row = el('tr', {}, [
         cell('Date', [el('time', { dateTime: r.at, textContent: T.localDateTime(r.at) })]),
         cell('Format', [r.format.name]),
-        cell('Topic', [el('span', { textContent: r.topic }), r.demo ? ' ' : null, r.demo ? el('span', { className: 'tag', textContent: 'Demo data' }) : null, r.notes ? el('p', { className: 'muted small', textContent: r.notes.length > 160 ? `${r.notes.slice(0, 157)}...` : r.notes }) : null], 'topic'),
+        cell('Topic', [el('span', { textContent: r.topic }), r.demo ? ' ' : null, r.demo ? el('span', { className: 'tag', textContent: 'Demo data' }) : null, logNote(r)], 'topic'),
         cell('Prep', [T.mmss(Math.round(r.prepUsedMs / 1000))]),
         cell('Speech', [T.mmss(Math.floor(r.speechMs / 1000)), outcome.tone === 'within' ? null : el('span', { className: 'over', textContent: ` ${outcome.text}` })]),
-        cell('Score', [avg === null ? 'Not scored' : avg.toFixed(1)]),
+        cell('Score', avg === null ? ['Not scored'] : [avg.toFixed(1), scoreDetails(r)]),
         cell('', [listen, del], 'row-actions'),
       ]);
       if (r.demo) row.querySelector('.tag').dataset.tone = 'demo';
@@ -1622,6 +1641,20 @@ function drawLog() {
       return row;
     }),
   );
+  if (focusedNote) document.getElementById(focusedNote)?.focus();
+}
+
+function scoreDetails(r) {
+  const { categories, scale } = formats.ballot;
+  const summary = el('summary', { textContent: 'Scores' });
+  summary.setAttribute('aria-label', `Scores for the round on ${T.localDateTime(r.at)}`);
+  const item = (label, value) => el('li', { textContent: `${label}: ${value == null ? 'Not scored' : `${value} out of ${scale.max}`}` });
+  const items = categories.map(({ id, label }) => item(label, r.scores[id]));
+  // Older categories still count towards the average, even when only their ids remain.
+  for (const [id, value] of Object.entries(r.scores)) {
+    if (value !== null && !categories.some((c) => c.id === id)) items.push(item(id, value));
+  }
+  return el('details', {}, [summary, el('ul', {}, items)]);
 }
 
 // Export and Delete all ------------------------------------------------------------------------------------------
@@ -1711,7 +1744,7 @@ async function wipe() {
   if (failed.length === 0) {
     showResult('wipe-result', `Everything Prepdraw kept in this browser is deleted: ${T.count(c.rounds, 'round')}, ${T.count(c.recordings, 'recording')}, ${T.count(c.topics, 'topic')}, your settings and the offline copy. Reload with a connection to use it offline again.`);
   } else {
-    showResult('wipe-result', `Some of it could not be deleted (${failed.join(', ')}). Close any other Prepdraw tab and press Delete all again, or clear this site's data in your browser's settings.`, 'error');
+    showResult('wipe-result', `Some of it could not be deleted (${failed.join(', ')}). Close any other Prepdraw tab, reload this page and press Delete all again, or clear this site's data in your browser's settings.`, 'error');
   }
   focusTitle('log-title');
 }
@@ -1720,9 +1753,10 @@ async function wipe() {
 
 function settingsSaved() {
   const s = byId('settings-saved');
-  s.textContent = 'Saved on this device.';
+  const message = T.settingsStatus(app.store.status.settings, app.unsavedSettings.patch);
+  s.textContent = message;
   setTimeout(() => {
-    if (s.textContent === 'Saved on this device.') s.textContent = '';
+    if (s.textContent === message) s.textContent = '';
   }, 2500);
 }
 
@@ -1985,6 +2019,11 @@ function wire() {
   byId('t-filter').addEventListener('change', () => {
     app.tagFilter = byId('t-filter').value;
     renderTopics();
+  });
+  byId('t-download').addEventListener('click', () => {
+    const shown = shownTopics();
+    if (!shown.length) return;
+    download('prepdraw-topics.txt', shown.map((t) => t.text).join('\n') + '\n', 'text/plain;charset=utf-8');
   });
   byId('toast-undo').addEventListener('click', async () => {
     const undo = app.undo;

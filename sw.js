@@ -7,7 +7,7 @@
 // fonts, icons, scripts, the manifest), and VERSION is a hash of their contents, so any change to any file makes a
 // new cache and the old one is deleted. In site/ the list is empty and nothing is kept.
 
-const VERSION = '832c970cb1a1f6ed';
+const VERSION = '5d78d5006081c10c';
 const FILES = ["404.html","app/","assets/fonts/barlow-500-latin.woff2","assets/fonts/barlow-600-latin.woff2","assets/fonts/gloock-400-latin.woff2","assets/icon.svg","assets/site.css","assets/tokens.css","./","js/engine/ballot.js","js/engine/bank.js","js/engine/clock.js","js/engine/export.js","js/engine/formats-data.js","js/engine/formats.js","js/engine/starter.js","js/engine/store.js","js/ui/announcer.js","js/ui/dom.js","js/ui/main.js","js/ui/motion.js","js/ui/offline.js","js/ui/recorder.js","js/ui/round.js","js/ui/sound.js","js/ui/text.js","js/ui/theme.js","js/ui/ticker.js","js/ui/timesource.js","manifest.webmanifest","privacy/"];
 
 const CACHE = `prepdraw-${VERSION}`;
@@ -53,15 +53,24 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(answer(request, url));
 });
 
+async function cached(key) {
+  try {
+    const cache = await caches.open(CACHE);
+    return await cache.match(key);
+  } catch {
+    // A storage failure should not block a visit with a working connection.
+    return undefined;
+  }
+}
+
 async function answer(request, url) {
-  const cache = await caches.open(CACHE);
-  const hit = await cache.match(keyFor(url));
+  const hit = await cached(keyFor(url));
   if (hit) return hit;
   try {
     return await fetch(request);
   } catch (e) {
     if (request.mode === 'navigate') {
-      const missing = await cache.match(new URL('404.html', SCOPE).href);
+      const missing = await cached(new URL('404.html', SCOPE).href);
       if (missing) return missing;
     }
     return Response.error();

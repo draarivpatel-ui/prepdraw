@@ -126,7 +126,13 @@ export async function startRecording({ onData, onFail, sliceMs = 2000, waitMs = 
       // already stopped
     }
   };
-  rec.start(sliceMs);
+  try {
+    rec.start(sliceMs);
+  } catch (e) {
+    // A recorder that never started will not fire onstop to release the microphone.
+    for (const t of stream.getTracks()) t.stop();
+    throw e;
+  }
   return {
     get mime() {
       return mime();

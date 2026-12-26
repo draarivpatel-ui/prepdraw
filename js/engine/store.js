@@ -17,7 +17,7 @@
 //
 // Both backends are injected, so the tests run this module in Node with fakes and in Chrome with the real thing.
 
-import { normalizeRound } from './ballot.js';
+import { newRoundId, normalizeRound } from './ballot.js';
 import { mergeTopics, topicKey } from './bank.js';
 import { isTimer } from './clock.js';
 
@@ -336,7 +336,7 @@ export function openDatabase(factory, { name = DB_NAME, version = DB_VERSION, ti
  * Runs `work` inside one transaction and resolves when the transaction commits, with whatever `work` returned (a
  * request's result is read after the commit). Rejects with a StoreError when the transaction aborts.
  * @param {IDBDatabase} db
- * @param {string} store
+ * @param {string | string[]} store
  * @param {IDBTransactionMode} mode
  * @param {(os: IDBObjectStore) => IDBRequest | void} work
  */
@@ -351,7 +351,7 @@ function inTransaction(db, store, mode, work) {
     }
     let request;
     try {
-      request = work(tx.objectStore(store));
+      request = work(tx.objectStore(Array.isArray(store) ? store[0] : store));
     } catch (e) {
       try {
         tx.abort();
@@ -509,7 +509,7 @@ export function keeper(manager) {
 /**
  * The round in progress, saved on every change so a refresh can restore it. Each tab has its own, so two tabs never
  * write over each other's: the first is kept under `current`, one dealt while that is taken under `current:` and a few
- * random letters. Which of them is this tab's is noted in session storage, which a refresh keeps and no other tab sees.
+ * random letters. A refresh keeps the note in session storage. A duplicated tab starts with a copy of that note.
  * @param {ReturnType<typeof kvStore>} kv
  * @param {ReturnType<typeof kvStore>} tab session storage
  */
@@ -579,7 +579,7 @@ function roundInProgress(kv, tab, channel = null) {
   const newSlot = () => `current:${Math.random().toString(36).slice(2, 10)}`;
   /** Asks the open tabs which saved rounds they hold, and gives them a moment to answer. A frozen tab does not. */
   const probe = (waitMs) => {
-    if (!channel || mine() || all().length === 0) return Promise.resolve();
+    if (!channel || all().length === 0) return Promise.resolve();
     send({ type: 'who-holds' });
     return new Promise((resolve) => setTimeout(resolve, waitMs));
   };
@@ -602,7 +602,18 @@ function roundInProgress(kv, tab, channel = null) {
        */
       get(finished = () => false) {
         const own = mine();
-        if (own && own.round && !finished(own.round)) return own.round;
+        if (own && heldByOthers.has(own.slot)) {
+          // A duplicated tab inherited the original's note. Never use it to save or discard the original.
+          tab.remove('round');
+          if (own.round && !finished(own.round)) {
+            try {
+              write(newSlot(), own.round);
+              return own.round;
+            } catch {
+              return null; // No room for a separate copy.
+            }
+          }
+        } else if (own && own.round && !finished(own.round)) return own.round;
         const candidates = all()
           .filter(({ slot, round }) => !finished(round) || drop(slot))
           .sort((a, b) => (Date.parse(b.round.startedAt) || 0) - (Date.parse(a.round.startedAt) || 0));
@@ -729,8 +740,12 @@ export async function openStore({ storage = null, session = null, indexedDB = nu
               merged.topics = both.added;
               return both.bank;
             });
-            const keys = new Set(bank.map((t) => topicKey(t.text)));
-            arrived = (t) => keys.has(topicKey(t.text));
+            // Another tab can add tags to the same question while the transaction runs.
+            const tags = new Map(bank.map((t) => [topicKey(t.text), new Set(t.tags)]));
+            arrived = (t) => {
+              const saved = tags.get(topicKey(t.text));
+              return !!saved && t.tags.every((tag) => saved.has(tag));
+            };
           }
           // Cleared only after the database has committed them, and only those: a failure, a full bank or a tab still
           // using this storage leaves the rest where they are.
@@ -798,6 +813,40 @@ export async function openStore({ storage = null, session = null, indexedDB = nu
     current: current.api,
 
     rounds: {
+      async saveBallot(record) {
+        const clean = normalizeRound(record);
+        if (!clean) throw new StoreError('bad-input', 'That round could not be saved: a field is missing or out of range.');
+        let there = null;
+        let saved = clean;
+        const choose = (raw) => {
+          there = normalizeRound(raw);
+          if (there && JSON.stringify(there) !== JSON.stringify(clean)) saved = { ...clean, id: newRoundId() };
+        };
+        if (db) {
+          // A second tab must see the first ballot before deciding whether it needs a new id (D42).
+          let writeError;
+          await inTransaction(db, 'rounds', 'readwrite', (log) => {
+            const prior = log.get(clean.id);
+            prior.onsuccess = () => {
+              try {
+                choose(prior.result);
+                log.put(saved);
+              } catch (e) {
+                writeError = wrap(e, 'save that');
+                log.transaction.abort();
+              }
+            };
+          }).catch((e) => {
+            throw writeError || e;
+          });
+        } else {
+          await rounds.update((rows) => {
+            choose(rows.find((r) => r.id === clean.id));
+            return [...rows.filter((r) => r.id !== saved.id), saved];
+          });
+        }
+        return { saved, there, beside: saved.id !== clean.id };
+      },
       /** Saves a finished round (validated first). */
       async add(record) {
         const clean = normalizeRound(record);
@@ -825,11 +874,16 @@ export async function openStore({ storage = null, session = null, indexedDB = nu
         return normalizeRound(await rounds.get(id));
       },
       async remove(id) {
-        await rounds.delete(id);
-        if (recordings) {
-          const recs = await recordings.all();
-          for (const r of recs) if (r.roundId === id) await recordings.delete(r.id);
-        }
+        if (!db) return rounds.delete(id);
+        // A failed audio deletion must roll back the log deletion too.
+        await inTransaction(db, ['rounds', 'recordings'], 'readwrite', (log) => {
+          const audio = log.transaction.objectStore('recordings');
+          log.delete(id);
+          const all = audio.getAll();
+          all.onsuccess = () => {
+            for (const r of all.result) if (r.roundId === id) audio.delete(r.id);
+          };
+        });
       },
       async clear() {
         await rounds.clear();
@@ -901,6 +955,8 @@ export async function openStore({ storage = null, session = null, indexedDB = nu
      */
     async wipeAll() {
       const failed = [];
+      // Clearing fallback storage cannot clear rounds or recordings from an earlier database session.
+      if (dbProblem) failed.push('the browser database');
       for (const [name, t] of Object.entries(tables)) {
         if (!t) continue;
         try {

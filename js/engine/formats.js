@@ -7,7 +7,7 @@
 // "unverified" means nobody could read a source for it, so the screen must say so; "not-stated" means the source was
 // read and says nothing on the point.
 
-import { cuesFrom } from './clock.js';
+import { cuesFrom, formatClock } from './clock.js';
 
 export const RULE_STATUSES = Object.freeze(['verified', 'unverified', 'not-stated']);
 /** Rules a preset needs before a round can run on it. */
@@ -280,10 +280,14 @@ export function customPreset(data, numbers) {
  * @param {any} data
  * @param {{prepSeconds: number}} preset
  */
-export function prepCuesFor(data, preset) {
+export function prepCuesFor(data, preset, milestones = data.practice.prepCues) {
   const pr = data.practice;
   const scale = preset.prepSeconds / pr.prepReferenceSeconds;
-  const specs = pr.prepCues.map((c) => ({ id: c.id, label: c.label, kind: 'prep', atSeconds: Math.round(c.atSeconds * scale) }));
+  // Rounding onto either endpoint would drop the milestone when the round starts.
+  const specs = milestones.map((c) => ({
+    id: c.id, label: c.label, kind: 'prep',
+    atSeconds: Math.max(1, Math.min(preset.prepSeconds - 1, Math.round(c.atSeconds * scale))),
+  }));
   return cuesFrom(specs, preset.prepSeconds * 1000);
 }
 
@@ -295,9 +299,7 @@ export function signalLabel(remainingSeconds) {
     return `${m} ${m === 1 ? 'minute' : 'minutes'} left`;
   }
   if (remainingSeconds < 60) return `${remainingSeconds} seconds left`;
-  const m = Math.floor(remainingSeconds / 60);
-  const s = remainingSeconds % 60;
-  return `${m}:${String(s).padStart(2, '0')} left`;
+  return `${formatClock(remainingSeconds * 1000)} left`;
 }
 
 /**

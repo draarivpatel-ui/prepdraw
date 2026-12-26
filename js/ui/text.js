@@ -13,10 +13,15 @@ export function count(n, one, many = `${one}s`) {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+/** The grace clause in the format summary: "then 1 second grace", "then 30 seconds grace". */
+export function graceWords(seconds) {
+  return `then ${count(seconds, 'second')} grace`;
+}
+
 /** The numbers of a preset in one line: "Draw 5, choose 1. 30:00 prep, 7:00 to speak, finish the sentence." */
 export function presetFacts(p) {
   if (!p.runnable) return 'The numbers for this format could not be read.';
-  const after = p.overtimeMode === 'grace' && p.graceSeconds ? `then ${p.graceSeconds} seconds grace` : 'then finish the sentence';
+  const after = p.overtimeMode === 'grace' && p.graceSeconds ? graceWords(p.graceSeconds) : 'then finish the sentence';
   return `Draw ${p.draw}, choose ${p.choose}. ${mmss(p.prepSeconds)} prep, ${mmss(p.speechMaxSeconds)} to speak, ${after}.`;
 }
 
@@ -76,6 +81,14 @@ export function minutesWords(minutes) {
   return count(minutes, 'minute');
 }
 
+/** Read whole five-minute marks and the final minute, but not zero or intervening seconds. */
+export function shouldAnnouncePrep(countdown) {
+  const whole = /^(\d+):00$/.exec(countdown);
+  if (!whole) return false;
+  const minutes = Number(whole[1]);
+  return minutes === 1 || (minutes > 0 && minutes % 5 === 0);
+}
+
 /** The prep and speech clocks read aloud: "29 minutes 58 seconds left". */
 export function clockWords(ms) {
   const total = Math.max(0, Math.ceil(ms / 1000));
@@ -84,4 +97,10 @@ export function clockWords(ms) {
   if (m === 0) return `${count(s, 'second')} left`;
   if (s === 0) return `${minutesWords(m)} left`;
   return `${minutesWords(m)} ${count(s, 'second')} left`;
+}
+
+/** Status shown after a change in Settings. */
+export function settingsStatus(storage, pending) {
+  if (Object.keys(pending).length) return 'Not saved. Keep this page open and try again.';
+  return storage === 'localstorage' ? 'Saved on this device.' : 'Changed for this visit only.';
 }

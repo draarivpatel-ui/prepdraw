@@ -1512,6 +1512,12 @@ details > summary:active {
   overflow-wrap: anywhere;
 }
 
+.log-table details ul {
+  margin: 0;
+  padding-inline-start: var(--space-md);
+  overflow-wrap: anywhere;
+}
+
 .log-table tr[data-new="true"] td {
   background: var(--color-accent-wash);
 }
@@ -1637,6 +1643,10 @@ details > summary:active {
   justify-content: space-between;
   gap: var(--space-sm);
   margin-bottom: var(--space-sm);
+}
+
+.list-head .actions {
+  min-width: 0;
 }
 
 .sources-list {
