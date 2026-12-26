@@ -62,6 +62,27 @@ async function downloadVia(chrome, page, selector, folder) {
 
 const localDay = (d) => new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: ZONE }).format(d);
 
+test('Log redraw keeps Scores open on the same rounds after Delete and Undo', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoomWithRounds();
+  try {
+    const openDates = () => page.evaluate(`[...document.querySelectorAll('#log-rows details[open]')].map((d) => d.closest('tr').querySelector('time').dateTime)`);
+    await click(page, '#log-rows tr:nth-child(2) summary');
+    await click(page, '#log-rows tr:last-child summary');
+    const dates = await openDates();
+    assert.equal(dates.length, 2);
+    await click(page, '#log-rows button[aria-label^="Delete the round"]');
+    await wait(page, `document.querySelectorAll('#log-rows tr').length === 5`);
+    assert.deepEqual(await openDates(), dates);
+    await click(page, '#log-rows tr:first-child summary');
+    await click(page, '#toast-undo');
+    await wait(page, `document.querySelectorAll('#log-rows tr').length === 6`);
+    assert.deepEqual(await openDates(), dates.slice(1));
+    assert.deepEqual(await pageErrors(page), []);
+  } finally {
+    await chrome.close();
+  }
+});
+
 test('the Log downloads JSON and CSV files, with local dates and the reader\'s date in the name', { skip, timeout: 90000 }, async () => {
   const { chrome, page, watch } = await openRoomWithRounds();
   const folder = join(dir, 'downloads');

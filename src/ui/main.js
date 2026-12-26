@@ -1654,7 +1654,9 @@ function scoreDetails(r) {
   for (const [id, value] of Object.entries(r.scores)) {
     if (value !== null && !categories.some((c) => c.id === id)) items.push(item(id, value));
   }
-  return el('details', {}, [summary, el('ul', {}, items)]);
+  const id = `log-scores-${r.id}`;
+  const open = document.getElementById(id)?.hasAttribute('open') ?? false;
+  return el('details', { id, open }, [summary, el('ul', {}, items)]);
 }
 
 // Export and Delete all ------------------------------------------------------------------------------------------
