@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { build } from '../tools/build.js';
 import { startServer } from '../tools/serve.js';
 import { browserSkip, launchChrome, watchPage } from '../tools/e2e/chrome.js';
-import { click, goto, pageErrors, reload, trapErrors, wait } from '../tools/e2e/app.js';
+import { click, goto, pageErrors, press, reload, trapErrors, wait } from '../tools/e2e/app.js';
 import { fakeMicScript } from '../tools/e2e/fake-mic.js';
 import { REPO_ROOT } from './helpers/formats.js';
 import { scratchDir } from './helpers/scratch.js';
@@ -146,6 +146,13 @@ test('a speech is recorded as it goes, plays back on the ballot and in the Log, 
     await finished;
     assert.match(suggestedFilename, /^prepdraw-recording-\d{4}-\d\d-\d\d\.wav$/);
     assert.equal((await stat(join(folder, guid))).size, done[0].size);
+
+    await click(page, '#ballot-rec-delete');
+    await wait(page, `!document.getElementById('toast').hidden && document.getElementById('ballot-audio').hidden`);
+    await page.evaluate(`document.getElementById('toast-undo').focus()`);
+    await press(page, 'Enter');
+    await wait(page, `!document.getElementById('ballot-audio').hidden`);
+    assert.equal(await page.evaluate('document.activeElement.id'), 'ballot-audio');
 
     // Saved with the round; the Log plays it, deletes it, and Undo brings it back.
     await click(page, '#ballot-save');
