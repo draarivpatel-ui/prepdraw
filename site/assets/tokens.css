@@ -60,7 +60,6 @@
   --measure: 65ch;
 
   /* Spacing, 4 px base, named by role. */
-  --space-3xs: 0.125rem;
   --space-2xs: 0.25rem;
   --space-xs: 0.5rem;
   --space-sm: 0.75rem;
@@ -68,7 +67,6 @@
   --space-lg: 1.5rem;
   --space-xl: 2.5rem;
   --space-2xl: 4rem;
-  --space-3xl: 6rem;
 
   /* Surfaces and ink, light. */
   --color-paper: oklch(96.5% 0.012 85);
@@ -105,18 +103,12 @@
   --shadow-card: 0 1px 2px var(--color-shadow), 0 8px 24px -12px var(--color-shadow);
   --shadow-lift: 0 2px 4px var(--color-shadow), 0 18px 40px -16px var(--color-shadow);
 
-  /* Motion. Exponential ease-out in, ease-in out; no bounce anywhere. */
+  /* Motion. Exponential ease-out, no bounce. */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
-  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --dur-micro: 120ms;
-  --dur-short: 220ms;
-  --dur-long: 420ms;
-  --dur-deal: 560ms;
   --dur-flip: 620ms;
 
   /* Layers. */
-  --z-raise: 2;
   --z-toast: 20;
   --z-skip: 30;
 }
