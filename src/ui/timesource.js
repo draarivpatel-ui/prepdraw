@@ -4,7 +4,7 @@
 // the wall clock by the length of the sleep. A tournament runs on the wall clock, so when the two disagree by more
 // than `thresholdMs` (2 seconds by default) the source counts a forward gap as sleep (D17). A backward jump
 // changes the wall reference for future sleeps and saved timers, never the elapsed time. The same holds when the clock
-// jumps forward again by the same amount.
+// is put right again: that part of a forward jump is no sleep, and only what goes beyond it counts.
 //
 // Both inputs are injected so the tests can drive it.
 
@@ -21,17 +21,32 @@ export function makeTimeSource({
   // The browser's time origin may still reflect a correction made before this page opened.
   const initial = dateNow() - perfNow();
   let offset = Math.abs(initial - timeOrigin) > thresholdMs ? initial : timeOrigin;
-  let wallShift = 0;
+  // Every time the clock was set back and not yet put right again, as a positive length.
+  let setBack = [];
+  const total = () => setBack.reduce((sum, ms) => sum + ms, 0);
+  // A person who puts a clock right by hand misses by a few seconds, so a large step gets more room.
+  const near = (gap, ms) => Math.abs(gap - ms) <= Math.max(thresholdMs, Math.min(60_000, ms / 10));
   const resync = () => {
-    const gap = dateNow() - (offset + perfNow() + wallShift);
+    const gap = dateNow() - (offset + perfNow() - total());
     if (Math.abs(gap) <= thresholdMs) return false;
-    // A clock that was set back and then returns to the right time is no sleep.
-    const restored = wallShift < 0 && Math.abs(gap + wallShift) <= thresholdMs;
-    if (gap > 0 && !restored) offset += gap;
-    else {
-      wallShift = restored ? 0 : wallShift + gap;
+    if (gap < 0) {
+      setBack.push(-gap);
       onWallChange();
+      return true;
     }
+    // A forward jump that undoes one step back, or all of them, is a correction. Only what is left of it is sleep.
+    const all = total();
+    const one = setBack.findLastIndex((ms) => near(gap, ms));
+    if (!all || (gap < all && !near(gap, all) && one < 0)) {
+      offset += gap;
+      return true;
+    }
+    const undone = gap > all || near(gap, all) ? all : setBack[one];
+    setBack = undone === all ? [] : setBack.filter((_, i) => i !== one);
+    const rest = gap - undone;
+    if (rest > thresholdMs) offset += rest;
+    else if (rest < -thresholdMs) setBack.push(-rest);
+    onWallChange();
     return true;
   };
   return {
@@ -42,6 +57,7 @@ export function makeTimeSource({
     resync,
     // On reload the next page starts from the corrected wall clock.
     forStorage(round) {
+      const wallShift = -total();
       if (!wallShift) return round;
       const key = round.phase === 'draw' ? 'decision' : round.phase;
       const timer = round[key];

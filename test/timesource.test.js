@@ -68,6 +68,35 @@ test('a clock that is set back and then right again costs no prep', () => {
   assert.equal(view(round.prep, src.now()).countdown, '23:58', 'a later sleep still counts');
 });
 
+for (const [name, jumps, countdown] of [
+  ['three seconds too far', [-3_600_000, 3_603_000], '28:55'],
+  ['forty seconds short', [-3_600_000, 3_560_000], '28:58'],
+  ['only one of two steps', [-3_600_000, -3_600_000, 3_600_000], '28:57'],
+  ['the first of two different steps', [-3_600_000, -300_000, 3_600_000], '28:57'],
+  ['two steps at once', [-3_600_000, -3_600_000, 7_200_000], '28:57'],
+  ['during ten minutes of sleep', [-3_600_000, 4_200_000], '18:58'],
+  ['short, then the rest', [-3_600_000, 3_560_000, 40_000], '28:57'],
+]) {
+  test(`a clock put right by hand keeps the prep: ${name}`, () => {
+    let perf = 0;
+    let wall = 1_700_000_000_000;
+    const src = makeTimeSource({ perfNow: () => perf, timeOrigin: wall, dateNow: () => wall });
+    const prep = start(createTimer({ durationMs: 30 * 60 * 1000 }), src.now());
+    const pass = (ms, jump = 0) => {
+      perf += ms;
+      wall += ms + jump;
+      return view(prep, src.now()).countdown;
+    };
+    assert.equal(pass(60_000), '29:00');
+    let shown;
+    for (const jump of jumps) shown = pass(1000, jump);
+    assert.equal(shown, countdown);
+    // The saved timer reads the same on a page that opens on the clock as it is now.
+    const reload = makeTimeSource({ perfNow: () => 0, timeOrigin: wall, dateNow: () => wall });
+    assert.equal(view(src.forStorage({ phase: 'prep', prep }).prep, reload.now()).countdown, countdown);
+  });
+}
+
 test('a paused timer saved at a backward adjustment resumes correctly after reload', () => {
   let wall = 1_700_000_000_000;
   let saved;
