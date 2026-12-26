@@ -7,7 +7,7 @@
 // fonts, icons, scripts, the manifest), and VERSION is a hash of their contents, so any change to any file makes a
 // new cache and the old one is deleted. In site/ the list is empty and nothing is kept.
 
-const VERSION = '546ea92e0b32437d';
+const VERSION = 'f77a1e6279fed3c7';
 const FILES = ["404.html","app/","assets/fonts/barlow-500-latin.woff2","assets/fonts/barlow-600-latin.woff2","assets/fonts/gloock-400-latin.woff2","assets/icon.svg","assets/site.css","assets/tokens.css","./","js/engine/ballot.js","js/engine/bank.js","js/engine/clock.js","js/engine/export.js","js/engine/formats-data.js","js/engine/formats.js","js/engine/starter.js","js/engine/store.js","js/ui/announcer.js","js/ui/dom.js","js/ui/main.js","js/ui/motion.js","js/ui/offline.js","js/ui/recorder.js","js/ui/round.js","js/ui/sound.js","js/ui/text.js","js/ui/theme.js","js/ui/ticker.js","js/ui/timesource.js","manifest.webmanifest","privacy/"];
 
 const CACHE = `prepdraw-${VERSION}`;

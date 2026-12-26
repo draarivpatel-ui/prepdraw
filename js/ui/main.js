@@ -184,6 +184,11 @@ function toast(text, undo = null, ms = undo ? 8000 : 4000) {
   }, ms);
 }
 
+// The user may have moved on while storage was putting the item back.
+function focusAfterUndo(target) {
+  if (document.activeElement === document.body || document.activeElement === byId('toast-undo')) target.focus();
+}
+
 // Routing --------------------------------------------------------------------------------------------------------
 
 function route() {
@@ -1484,6 +1489,8 @@ function renderTopics() {
             return;
           }
           renderTopics();
+          const index = shownTopics().findIndex((topic) => topic.text === removed.text);
+          focusAfterUndo(list.children[index]?.querySelector('button') ?? filter);
         });
       });
       return el('li', {}, [el('div', {}, [el('span', { textContent: t.text }), el('div', { className: 'tags' }, t.tags.map((g) => el('span', { className: 'tag', textContent: g })))]), remove]);
@@ -1614,6 +1621,7 @@ function drawLog() {
             warn(e && e.message ? e.message : MESSAGES.quota);
           }
           renderLog();
+          focusAfterUndo(document.getElementById(`log-delete-${r.id}`) ?? byId('log-title'));
         });
       });
       const listen = app.recordingIds.has(r.id) ? el('button', { id: `log-listen-${r.id}`, type: 'button', className: 'btn btn-quiet', textContent: 'Listen' }) : null;
@@ -2041,7 +2049,10 @@ function wire() {
     if (!app.round) return;
     const id = app.round.id;
     deleteRecording(id, async () => {
-      if (app.round && app.round.id === id) await renderBallotRecording();
+      if (app.round && app.round.id === id) {
+        await renderBallotRecording();
+        if (!byId('ballot-audio').hidden) focusAfterUndo(byId('ballot-audio'));
+      }
     });
   });
   byId('log-rec-download').addEventListener('click', async () => {
