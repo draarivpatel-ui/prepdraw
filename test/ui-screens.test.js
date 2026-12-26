@@ -5,8 +5,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { A11Y_CHECK } from '../tools/e2e/a11y.js';
-import { click, goto, mouseClick, pageErrors, press, reload, shiftRound, wait } from '../tools/e2e/app.js';
-import { active, addTopics, advance, heard, hold, listed, LOGGED, openRoom, openSecondTab, SAME_ID, saveRound, skip, srv, tabTo, text, toBallot, toSpeech, typeNotes } from './helpers/room.js';
+import { click, goto, mouseClick, pageErrors, press, reload, seedDemoRounds, shiftRound, wait } from '../tools/e2e/app.js';
+import { active, addTopics, advance, heard, hold, listed, LOGGED, openRoom, openSecondTab, putRecording, SAME_ID, saveRound, skip, srv, tabTo, text, toBallot, toSpeech, typeNotes } from './helpers/room.js';
 
 test('the contrast and label pass finds nothing on the room at 390 and 1280, light and dark', { skip, timeout: 120000 }, async () => {
   for (const width of [1280, 390]) {
@@ -469,6 +469,30 @@ test('long Log notes expand one at a time without losing focus or changing saved
     await check(false);
     assert.equal(await page.evaluate(`document.activeElement === document.querySelector('${selector}')`), true);
     assert.deepEqual(await page.evaluate(LOGGED), saved);
+    assert.deepEqual(await pageErrors(page), []);
+  } finally {
+    await chrome.close();
+  }
+});
+
+test('Log redraw keeps keyboard focus on the same round and control during Undo', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  try {
+    await seedDemoRounds(page);
+    await putRecording(page, 'demo4');
+    await click(page, '[data-nav="log"]');
+    await wait(page, `document.querySelectorAll('#log-rows tr').length === 6`);
+    const controls = ['button[aria-label^="Delete"]', 'button[aria-label^="Listen"]', 'summary'];
+    const focused = [];
+    for (const selector of controls) {
+      await click(page, '#log-rows button[aria-label^="Delete the round"]');
+      await wait(page, `document.querySelectorAll('#log-rows tr').length === 5`);
+      // Move focus before the asynchronous Undo puts the newest round back above this one.
+      await page.evaluate(`document.getElementById('toast-undo').click(); document.querySelector('#log-rows tr:first-child ${selector}').focus()`);
+      await wait(page, `document.querySelectorAll('#log-rows tr').length === 6`);
+      focused.push(await page.evaluate(`document.activeElement === document.querySelector('#log-rows tr:nth-child(2) ${selector}')`));
+    }
+    assert.deepEqual(focused, [true, true, true]);
     assert.deepEqual(await pageErrors(page), []);
   } finally {
     await chrome.close();
