@@ -1259,9 +1259,7 @@ async function saveBallot() {
     await app.recSaving;
     const record = R.toRecord(app.round, { id: typeof app.round.id === 'string' ? app.round.id : newRoundId(), now: now() });
     // Another tab may have saved this round with other notes or scores. That one stays, and this one goes beside it.
-    const there = await app.store.rounds.get(record.id);
-    const beside = !!there && !sameRecord(there, record);
-    const saved = await app.store.rounds.add(beside ? { ...record, id: newRoundId() } : record);
+    const { saved, there, beside } = await app.store.rounds.saveBallot(record);
     app.rounds = [saved, ...(beside ? [there] : []), ...app.rounds.filter((x) => x.id !== record.id)];
     if (beside) await copyRecording(app.round, saved.id);
     app.round = null;

@@ -17,7 +17,7 @@
 //
 // Both backends are injected, so the tests run this module in Node with fakes and in Chrome with the real thing.
 
-import { normalizeRound } from './ballot.js';
+import { newRoundId, normalizeRound } from './ballot.js';
 import { mergeTopics, topicKey } from './bank.js';
 import { isTimer } from './clock.js';
 
@@ -813,6 +813,40 @@ export async function openStore({ storage = null, session = null, indexedDB = nu
     current: current.api,
 
     rounds: {
+      async saveBallot(record) {
+        const clean = normalizeRound(record);
+        if (!clean) throw new StoreError('bad-input', 'That round could not be saved: a field is missing or out of range.');
+        let there = null;
+        let saved = clean;
+        const choose = (raw) => {
+          there = normalizeRound(raw);
+          if (there && JSON.stringify(there) !== JSON.stringify(clean)) saved = { ...clean, id: newRoundId() };
+        };
+        if (db) {
+          // A second tab must see the first ballot before deciding whether it needs a new id (D42).
+          let writeError;
+          await inTransaction(db, 'rounds', 'readwrite', (log) => {
+            const prior = log.get(clean.id);
+            prior.onsuccess = () => {
+              try {
+                choose(prior.result);
+                log.put(saved);
+              } catch (e) {
+                writeError = wrap(e, 'save that');
+                log.transaction.abort();
+              }
+            };
+          }).catch((e) => {
+            throw writeError || e;
+          });
+        } else {
+          await rounds.update((rows) => {
+            choose(rows.find((r) => r.id === clean.id));
+            return [...rows.filter((r) => r.id !== saved.id), saved];
+          });
+        }
+        return { saved, there, beside: saved.id !== clean.id };
+      },
       /** Saves a finished round (validated first). */
       async add(record) {
         const clean = normalizeRound(record);

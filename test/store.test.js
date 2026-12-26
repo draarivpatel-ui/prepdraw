@@ -212,6 +212,24 @@ test('with both backends the log lives in IndexedDB and settings in localStorage
   assert.ok(store.recordings);
 });
 
+test('simultaneous ballot saves keep different notes and collapse identical copies', async () => {
+  for (const indexedDB of [fakeIndexedDB(), null]) {
+    const storage = fakeLocalStorage();
+    const one = await openStore({ storage, indexedDB });
+    const two = await openStore({ storage, indexedDB });
+    const [a, b] = await Promise.all([
+      one.rounds.saveBallot({ ...round(1), notes: 'First' }),
+      two.rounds.saveBallot({ ...round(1), notes: 'Second' }),
+    ]);
+    assert.deepEqual((await one.rounds.list()).map((r) => r.notes).sort(), ['First', 'Second']);
+    assert.notEqual(a.saved.id, b.saved.id);
+    const copy = a.beside ? a : b;
+    assert.equal(copy.there.id, round(1).id);
+    await Promise.all([one.rounds.saveBallot(round(2)), two.rounds.saveBallot(round(2))]);
+    assert.equal((await two.rounds.list()).length, 3);
+  }
+});
+
 test('a saved round reads back exactly and the log is newest first', async () => {
   const store = await openStore({ storage: fakeLocalStorage(), indexedDB: fakeIndexedDB() });
   await store.rounds.add(round(1));
