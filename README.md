@@ -37,8 +37,8 @@ the log, topic lists and any recordings in the browser's database (IndexedDB), a
 browser's cache for offline use. Unless the browser agrees to keep that data (Prepdraw asks when you save a round or
 turn recording on), the browser may clear it on its own when space runs short or the site goes unused for a while, so
 the Log says which applies and offers a download. The microphone is asked for only when you turn recording on. The page's
-Content-Security-Policy has `connect-src 'none'`, so it cannot make a network request, and there are no analytics, no
-outside fonts and no outside scripts. [PRIVACY.md](PRIVACY.md) has the details.
+Content-Security-Policy blocks page scripts from fetching data. The service worker fetches Prepdraw's own files
+for offline use. There are no analytics, outside fonts or outside scripts. [PRIVACY.md](PRIVACY.md) has the details.
 
 ## Run it on your own computer
 
@@ -68,7 +68,8 @@ In order, they run every test (the browser tests need Google Chrome), read the s
 60-second timer in headless Chrome that must end within 100 ms, and save screenshots of every step in `docs/screenshots/`.
 
 The browser tests look for Chrome at its usual place on a Mac or Windows and for `google-chrome` or `chromium` on Linux. If yours is
-somewhere else, set `PREPDRAW_CHROME` to its path. Without Chrome they are skipped.
+somewhere else, set `PREPDRAW_CHROME` to its path. Without Chrome, `node --test` skips browser tests by default.
+The clock and screenshot commands need Chrome and stop with an error if it is missing.
 
 How the parts fit is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and why each choice was made in
 [docs/DECISIONS.md](docs/DECISIONS.md).
