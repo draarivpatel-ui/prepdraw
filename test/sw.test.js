@@ -83,7 +83,7 @@ function loadWorker(files, { existing = [] } = {}) {
     },
   };
   vm.runInNewContext(src, context, { filename: 'sw.js' });
-  return { handlers, store, fetched };
+  return { handlers, store, fetched, context };
 }
 
 async function fire(handler, event) {
@@ -116,6 +116,19 @@ test('requests are answered from the cache; a folder\'s index.html and a query s
     assert.ok(res && res.body, url);
   }
   assert.deepEqual(w.fetched, [], 'nothing fetched while the cache has the file');
+});
+
+test('a cache read failure does not block the room while online', async () => {
+  const w = loadWorker(['app/']);
+  await fire(w.handlers.install, {});
+  const request = { url: `${ORIGIN}/prepdraw/app/`, method: 'GET', mode: 'navigate' };
+  w.context.fetch = async (req) => ({ body: `online ${req.url}` });
+  const fail = async () => { throw new Error('Cache storage unavailable'); };
+  for (const open of [fail, async () => ({ match: fail })]) {
+    w.context.caches.open = open;
+    const response = await fire(w.handlers.fetch, { request });
+    assert.equal(response.body, `online ${request.url}`);
+  }
 });
 
 test('outside addresses and other methods are left alone: no answer, no fetch', async () => {

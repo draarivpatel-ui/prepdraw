@@ -53,15 +53,24 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(answer(request, url));
 });
 
+async function cached(key) {
+  try {
+    const cache = await caches.open(CACHE);
+    return await cache.match(key);
+  } catch {
+    // A storage failure should not block a visit with a working connection.
+    return undefined;
+  }
+}
+
 async function answer(request, url) {
-  const cache = await caches.open(CACHE);
-  const hit = await cache.match(keyFor(url));
+  const hit = await cached(keyFor(url));
   if (hit) return hit;
   try {
     return await fetch(request);
   } catch (e) {
     if (request.mode === 'navigate') {
-      const missing = await cache.match(new URL('404.html', SCOPE).href);
+      const missing = await cached(new URL('404.html', SCOPE).href);
       if (missing) return missing;
     }
     return Response.error();
