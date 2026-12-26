@@ -22,7 +22,9 @@ import { byId, el, nextFrame, reducedMotion, typingInto } from './dom.js';
 import * as motion from './motion.js';
 import * as sound from './sound.js';
 
-const clock = makeTimeSource();
+const clock = makeTimeSource({ onWallChange: () => {
+  if (app.round) saveRound();
+} });
 const now = () => clock.now();
 
 const VIEWS = ['round', 'topics', 'log', 'settings'];
@@ -109,7 +111,7 @@ function saveSettings(patch) {
 
 function saveRound() {
   try {
-    if (app.round) app.store.current.set(app.round);
+    if (app.round) app.store.current.set(clock.forStorage(app.round));
     else app.store.current.clear();
   } catch (e) {
     warn(e && e.message ? e.message : MESSAGES.unavailable);
@@ -1259,9 +1261,7 @@ async function saveBallot() {
     await app.recSaving;
     const record = R.toRecord(app.round, { id: typeof app.round.id === 'string' ? app.round.id : newRoundId(), now: now() });
     // Another tab may have saved this round with other notes or scores. That one stays, and this one goes beside it.
-    const there = await app.store.rounds.get(record.id);
-    const beside = !!there && !sameRecord(there, record);
-    const saved = await app.store.rounds.add(beside ? { ...record, id: newRoundId() } : record);
+    const { saved, there, beside } = await app.store.rounds.saveBallot(record);
     app.rounds = [saved, ...(beside ? [there] : []), ...app.rounds.filter((x) => x.id !== record.id)];
     if (beside) await copyRecording(app.round, saved.id);
     app.round = null;
