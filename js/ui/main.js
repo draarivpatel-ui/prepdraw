@@ -1546,6 +1546,39 @@ function logNote(r) {
   return el('div', {}, [p, btn]);
 }
 
+/** Keep the disclosure itself mounted across Log refreshes so it stays open and keeps keyboard focus. */
+function drawCategoryTrend(groups) {
+  const panel = byId('category-trend');
+  const rows = byId('category-rows');
+  const focused = panel.contains(document.activeElement);
+  panel.hidden = groups.length === 0;
+  if (panel.hidden) {
+    if (focused) focusTitle('log-title');
+    panel.open = false;
+    rows.replaceChildren();
+    return;
+  }
+  const [older, newer] = groups;
+  byId('category-caption').textContent = 'Average self-scores by category, older and newer scored rounds';
+  byId('category-older').textContent = older.size === 1 ? 'Older round' : `Older ${older.size}`;
+  byId('category-newer').textContent = newer.size === 1 ? 'Newer round' : `Newer ${newer.size}`;
+  const labels = new Map(formats.ballot.categories.map(({ id, label }) => [id, label]));
+  // Keep earlier ballot categories readable, just as in each round's Scores.
+  for (const group of groups) {
+    for (const id of group.scores.keys()) if (!labels.has(id)) labels.set(id, id);
+  }
+  const cell = (group, id) => {
+    const score = group.scores.get(id);
+    if (!score) return el('td', { className: 'muted small', textContent: 'Not scored' });
+    const td = el('td', { textContent: score.average.toFixed(1) });
+    if (score.count < group.size) td.append(el('span', { className: 'muted small', textContent: T.count(score.count, 'score') }));
+    return td;
+  };
+  rows.replaceChildren(...Array.from(labels, ([id, label]) =>
+    el('tr', {}, [el('th', { scope: 'row', textContent: label }), cell(older, id), cell(newer, id)]),
+  ));
+}
+
 function drawLog() {
   const rounds = app.rounds;
   byId('log-count').textContent = rounds.length ? `${T.count(rounds.length, 'round')}, kept on this device.` : '';
@@ -1555,20 +1588,14 @@ function drawLog() {
   if (rejected) warn(`${T.count(rejected, 'saved round')} could not be read and ${rejected === 1 ? 'is' : 'are'} not shown. The rest of the log is safe; download a copy below to keep it.`);
   const tr = trend(rounds);
   const scored = tr.points.filter((p) => p.average !== null);
-  const box = byId('log-trend');
-  box.hidden = scored.length === 0;
-  if (scored.length) {
-    const words = { up: 'Your newer rounds score higher than your older ones.', down: 'Your newer rounds score lower than your older ones.', flat: 'Your scores are steady.' };
-    box.replaceChildren(
-      el('h2', { textContent: `Average self-score, last ${T.count(tr.points.length, 'round')}` }),
-      el(
-        'ol',
-        {},
-        tr.points.map((p) => el('li', {}, [el('b', { textContent: p.average === null ? 'none' : p.average.toFixed(1) }), el('span', { className: 'muted small', textContent: T.localDate(p.at) })])),
-      ),
-      el('p', { className: 'muted', textContent: tr.direction ? `${words[tr.direction]} Oldest first.` : 'Oldest first.' }),
-    );
-  }
+  byId('log-trend').hidden = scored.length === 0;
+  const words = { up: 'Your newer rounds score higher than your older ones.', down: 'Your newer rounds score lower than your older ones.', flat: 'Your overall average is steady.' };
+  byId('trend-title').textContent = `Average self-score, last ${T.count(tr.points.length, 'round')}`;
+  byId('trend-points').replaceChildren(
+    ...tr.points.map((p) => el('li', {}, [el('b', { textContent: p.average === null ? 'none' : p.average.toFixed(1) }), el('span', { className: 'muted small', textContent: T.localDate(p.at) })])),
+  );
+  byId('trend-direction').textContent = tr.direction ? `${words[tr.direction]} Oldest first.` : 'Oldest first.';
+  drawCategoryTrend(tr.groups);
   const body = byId('log-rows');
   const focusedControl = body.querySelector(':focus')?.id;
   body.replaceChildren(

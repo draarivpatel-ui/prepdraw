@@ -271,7 +271,21 @@
 <h1 id="log-title" tabindex="-1">Your rounds</h1>
 <p id="log-count"></p>
 </div>
-<div id="log-trend" class="trend" hidden></div>
+<div id="log-trend" class="trend" hidden>
+<h2 id="trend-title"></h2>
+<ol id="trend-points"></ol>
+<p id="trend-direction" class="muted"></p>
+<details id="category-trend" hidden>
+<summary id="compare-scores">Compare category averages</summary>
+<table class="category-table">
+<caption class="visually-hidden" id="category-caption"></caption>
+<thead>
+<tr><th scope="col">Category</th><th scope="col" id="category-older"></th><th scope="col" id="category-newer"></th></tr>
+</thead>
+<tbody id="category-rows"></tbody>
+</table>
+</details>
+</div>
 <div id="log-empty" class="empty" hidden>
 <p>No rounds yet. A round you score is kept here, on this device only.</p>
 <div class="actions"><a class="btn btn-primary" href="#round">Start a round</a></div>

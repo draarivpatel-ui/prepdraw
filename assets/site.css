@@ -1480,6 +1480,45 @@ details > summary:active {
   font-size: var(--text-xl);
 }
 
+.category-table {
+  width: 100%;
+  max-width: 32rem;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.category-table th,
+.category-table td {
+  padding: var(--space-2xs) 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.category-table th:first-child {
+  width: 48%;
+  text-align: left;
+  padding-right: var(--space-xs);
+  font-weight: var(--weight-body);
+}
+
+.category-table thead {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+
+.category-table tbody tr {
+  border-top: var(--rule-hair) solid var(--color-rule);
+}
+
+.category-table td {
+  width: 26%;
+  padding-left: var(--space-xs);
+}
+
+.category-table td span {
+  display: block;
+}
+
 .log-table {
   width: 100%;
   border-collapse: collapse;
