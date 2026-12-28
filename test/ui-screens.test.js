@@ -419,6 +419,7 @@ test('a topic used lately waits its turn, also when its id has a number after it
     await page.evaluate(`location.hash = '#round'`);
     await click(page, '#format-custom');
     await page.evaluate(`(() => { const e = document.getElementById('c-draw'); e.value = '1'; e.dispatchEvent(new Event('change')); })()`);
+    await wait(page, `!document.getElementById('deal').disabled`);
     await click(page, '#deal');
     await wait(page, `document.querySelectorAll('.card:not(:disabled)').length === 1`);
     assert.equal(await page.evaluate(`document.querySelector('.card-text').textContent`), SAME_ID[0]);
@@ -802,6 +803,7 @@ test('custom prep announces 40 minutes before the first preset milestone', { ski
     await click(page, '#empty-starter');
     await click(page, '#format-custom');
     await page.evaluate(`(() => { const e = document.getElementById('c-prep'); e.value = '45'; e.dispatchEvent(new Event('change')); })()`);
+    await wait(page, `!document.getElementById('deal').disabled`);
     await click(page, '#deal');
     await wait(page, `document.querySelectorAll('.card:not(:disabled)').length > 0`);
     await click(page, '.card[data-index="0"]');
