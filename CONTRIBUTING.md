@@ -21,7 +21,7 @@ node --test --test-concurrency=2 "test/**/*.test.js"
 node tools/check-no-network.js
 ```
 
-The first command runs every test (347 tests). The browser tests look for Chrome at its usual place; without Chrome they are skipped. On a clean GitHub Linux runner the full suite takes about 2 minutes; on Windows about 4 minutes. The second command reads the source for any network call and takes under a second.
+The first command runs every test. The browser tests look for Chrome at its usual place; without Chrome they are skipped. On a clean GitHub Linux runner the full suite takes about 2 minutes; on Windows about 4 minutes. The second command reads the source for any network call and takes under a second.
 
 ## Picking an issue
 
