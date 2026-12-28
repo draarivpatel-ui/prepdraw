@@ -818,6 +818,7 @@ test('a card is called what it shows, so voice control finds it', { skip, timeou
   const { chrome, page } = await openRoom();
   try {
     await click(page, '#empty-starter');
+    await wait(page, `!document.getElementById('deal').disabled`);
     await click(page, '#deal');
     await wait(page, `document.querySelectorAll('.card:not(:disabled)').length > 0`);
     const cards = await page.evaluate(`[...document.querySelectorAll('.card')].map((c) => [
