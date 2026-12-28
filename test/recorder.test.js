@@ -53,6 +53,24 @@ test('a microphone request the browser never answers gives up, and a late stream
   });
 });
 
+test('the microphone is released when the recorder cannot be constructed', async (t) => {
+  const failure = new DOMException('The stream cannot be recorded.', 'NotSupportedError');
+  const tracks = [{ stop: t.mock.fn() }, { stop: t.mock.fn() }];
+  const saved = globalThis.MediaRecorder;
+  globalThis.MediaRecorder = class {
+    static isTypeSupported() { return true; }
+    constructor() { throw failure; }
+  };
+  t.after(() => {
+    if (saved === undefined) delete globalThis.MediaRecorder;
+    else globalThis.MediaRecorder = saved;
+  });
+  await withMediaDevices({ getUserMedia: async () => ({ getTracks: () => tracks }) }, async () => {
+    await assert.rejects(startRecording({ onData() {}, onFail() {} }), (error) => error === failure);
+    for (const track of tracks) assert.equal(track.stop.mock.callCount(), 1);
+  });
+});
+
 test('the microphone is released when the recorder is created but cannot start', async (t) => {
   const failure = new DOMException('The stream cannot be recorded.', 'NotSupportedError');
   const tracks = [{ stop: t.mock.fn() }, { stop: t.mock.fn() }];
