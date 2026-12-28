@@ -471,7 +471,7 @@ function renderDraw({ faceDown = false } = {}) {
     ]);
     btn.dataset.face = faceDown ? 'down' : 'up';
     btn.dataset.index = String(i);
-    btn.setAttribute('aria-label', `Choose topic ${i + 1} of ${r.cards.length}: ${c.text}`);
+    btn.setAttribute('aria-label', `Card ${i + 1} of ${r.cards.length}: ${c.text}`);
     btn.querySelector('.card-back').setAttribute('aria-hidden', 'true');
     btn.addEventListener('click', () => choose(i));
     table.append(btn);

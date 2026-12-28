@@ -813,3 +813,20 @@ test('custom prep announces 40 minutes before the first preset milestone', { ski
     await chrome.close();
   }
 });
+
+test('a card is called what it shows, so voice control finds it', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  try {
+    await click(page, '#empty-starter');
+    await click(page, '#deal');
+    await wait(page, `document.querySelectorAll('.card:not(:disabled)').length > 0`);
+    const cards = await page.evaluate(`[...document.querySelectorAll('.card')].map((c) => [
+      c.getAttribute('aria-label'),
+      c.querySelector('.card-meta span').textContent + ': ' + c.querySelector('.card-text').textContent,
+    ])`);
+    assert.ok(cards.length > 1);
+    for (const [name, shown] of cards) assert.equal(name, shown);
+  } finally {
+    await chrome.close();
+  }
+});
