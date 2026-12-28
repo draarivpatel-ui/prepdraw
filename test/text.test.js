@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clockWords, count, graceWords, localDate, localDateTime, localIsoDate, mmss, prepCueListKey, presetFacts, settingsStatus, shouldAnnouncePrep, speechOutcome } from '../src/ui/text.js';
+import { clockWords, count, droppedWords, graceWords, localDate, localDateTime, localIsoDate, mmss, prepCueListKey, presetFacts, settingsStatus, shouldAnnouncePrep, speechOutcome } from '../src/ui/text.js';
+import { LIMITS, mergeTopics, parseTopics } from '../src/engine/bank.js';
 import { customPreset, getPreset, prepCuesFor } from '../src/engine/formats.js';
 import { loadFormats } from './helpers/formats.js';
 
@@ -72,4 +73,38 @@ test('a new round refreshes the prep list when only the milestone words changed'
   const next = { ...timer, cues: prepCuesFor(formats, preset, edited) };
   assert.notEqual(prepCueListKey(next), prepCueListKey(timer));
   assert.equal(prepCueListKey({ ...next, startedAt: 5000 }), prepCueListKey(next));
+});
+
+test('skipped topic summary counts singular and plural and names the limit that was reached', () => {
+  const none = { duplicate: 0, tooLong: 0, overLimit: 0 };
+  assert.equal(droppedWords(none, { duplicate: 0, overLimit: 0 }, LIMITS), '');
+  assert.equal(
+    droppedWords({ ...none, overLimit: 1 }, { duplicate: 0, overLimit: 0 }, LIMITS),
+    '1 topic skipped because one list can hold 1,000 topics.',
+  );
+  assert.equal(
+    droppedWords({ ...none, overLimit: 3 }, { duplicate: 0, overLimit: 0 }, LIMITS),
+    '3 topics skipped because one list can hold 1,000 topics.',
+  );
+  assert.equal(
+    droppedWords(none, { duplicate: 0, overLimit: 1 }, LIMITS),
+    '1 topic skipped because your bank is full at 5,000 topics.',
+  );
+  assert.equal(
+    droppedWords(none, { duplicate: 0, overLimit: 4 }, LIMITS),
+    '4 topics skipped because your bank is full at 5,000 topics.',
+  );
+  assert.equal(
+    droppedWords({ duplicate: 1, tooLong: 2, overLimit: 1 }, { duplicate: 2, overLimit: 3 }, LIMITS),
+    '2 topics were already in your bank, 1 repeat skipped, 2 lines longer than 400 characters skipped, 1 topic skipped because one list can hold 1,000 topics, 3 topics skipped because your bank is full at 5,000 topics.',
+  );
+
+  const list = (n) => Array.from({ length: n }, (_, i) => `Topic number ${i}?`).join('\n');
+  const overOne = parseTopics(list(LIMITS.topicsPerImport + 1));
+  assert.equal(droppedWords(overOne.dropped, { duplicate: 0, overLimit: 0 }, LIMITS), '1 topic skipped because one list can hold 1,000 topics.');
+  const overThree = parseTopics(list(LIMITS.topicsPerImport + 3));
+  assert.equal(droppedWords(overThree.dropped, { duplicate: 0, overLimit: 0 }, LIMITS), '3 topics skipped because one list can hold 1,000 topics.');
+  const fullBank = Array.from({ length: LIMITS.bankTopics }, (_, i) => ({ id: `b${i}`, text: `Existing ${i}?`, tags: [] }));
+  const fullMerge = mergeTopics(fullBank, parseTopics('Extra one?\nExtra two?').topics);
+  assert.equal(droppedWords(none, fullMerge, LIMITS), '2 topics skipped because your bank is full at 5,000 topics.');
 });

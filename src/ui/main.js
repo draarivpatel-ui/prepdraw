@@ -1325,15 +1325,6 @@ function result(lines, tone = '') {
   box.hidden = lines.filter(Boolean).length === 0;
 }
 
-function droppedWords(dropped, merged) {
-  const bits = [];
-  if (merged.duplicate) bits.push(`${T.count(merged.duplicate, 'topic was', 'topics were')} already in your bank`);
-  if (dropped.duplicate) bits.push(`${T.count(dropped.duplicate, 'repeat')} skipped`);
-  if (dropped.tooLong) bits.push(`${T.count(dropped.tooLong, 'line')} longer than ${LIMITS.topicChars} characters skipped`);
-  if (dropped.overLimit || merged.overLimit) bits.push(`${dropped.overLimit + merged.overLimit} over the limit of topics skipped`);
-  return bits.length ? `${bits.join(', ')}.` : '';
-}
-
 async function addParsed(parsed, emptyMessage, notice = null) {
   const lines = [];
   if (notice) lines.push(notice.message);
@@ -1350,7 +1341,7 @@ async function addParsed(parsed, emptyMessage, notice = null) {
     result([e && e.message ? e.message : 'The topics could not be saved, so the bank is as it was. Try again, or free some space on this device.'], 'error');
     return false;
   }
-  lines.push(`${merged.added === 0 ? 'No new topics' : T.count(merged.added, 'topic')} added. ${droppedWords(parsed.dropped, merged)}`.trim());
+  lines.push(`${merged.added === 0 ? 'No new topics' : T.count(merged.added, 'topic')} added. ${T.droppedWords(parsed.dropped, merged, LIMITS)}`.trim());
   result(lines, notice ? 'caution' : '');
   renderTopics();
   return true;
