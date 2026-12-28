@@ -25,7 +25,7 @@ The first command runs every test. The browser tests look for Chrome at its usua
 
 ## Picking an issue
 
-Look for the [good first issue](https://github.com/draarivpatel-ui/prepdraw/labels/good%20first%20issue) or [help wanted](https://github.com/draarivpatel-ui/prepdraw/labels/help%20wanted) label. Ask in the issue that you take it, and it is then kept for you.
+Look for an open issue with the label "good first issue" or "help wanted". Ask in the issue that you take it, and it is then kept for you.
 
 ## Changes and tests
 
