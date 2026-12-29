@@ -273,7 +273,7 @@ function renderSetup() {
 }
 
 function readCustom() {
-  const num = (id) => Number(byId(id).value);
+  const num = (id) => byId(id).valueAsNumber;
   const next = customPreset(formats, {
     draw: num('c-draw'),
     // Whole minutes, as the two fields show them.
@@ -471,7 +471,7 @@ function renderDraw({ faceDown = false } = {}) {
     ]);
     btn.dataset.face = faceDown ? 'down' : 'up';
     btn.dataset.index = String(i);
-    btn.setAttribute('aria-label', `Choose topic ${i + 1} of ${r.cards.length}: ${c.text}`);
+    btn.setAttribute('aria-label', `Card ${i + 1} of ${r.cards.length}: ${c.text}`);
     btn.querySelector('.card-back').setAttribute('aria-hidden', 'true');
     btn.addEventListener('click', () => choose(i));
     table.append(btn);
@@ -1227,7 +1227,7 @@ const loggedCopies = (saved) => app.rounds.filter((r) => r.id === saved.id || Da
 function finished(saved) {
   const logged = loggedCopies(saved);
   if (!logged.length) return false;
-  const copy = R.restoreRound(saved);
+  const copy = R.restoreRound(saved, formats.ballot.categories);
   if (!copy) return true;
   if (copy.phase !== 'ballot') {
     const { answer, points, sources } = copy.outline;
@@ -1325,15 +1325,6 @@ function result(lines, tone = '') {
   box.hidden = lines.filter(Boolean).length === 0;
 }
 
-function droppedWords(dropped, merged) {
-  const bits = [];
-  if (merged.duplicate) bits.push(`${T.count(merged.duplicate, 'topic was', 'topics were')} already in your bank`);
-  if (dropped.duplicate) bits.push(`${T.count(dropped.duplicate, 'repeat')} skipped`);
-  if (dropped.tooLong) bits.push(`${T.count(dropped.tooLong, 'line')} longer than ${LIMITS.topicChars} characters skipped`);
-  if (dropped.overLimit || merged.overLimit) bits.push(`${dropped.overLimit + merged.overLimit} over the limit of topics skipped`);
-  return bits.length ? `${bits.join(', ')}.` : '';
-}
-
 async function addParsed(parsed, emptyMessage, notice = null) {
   const lines = [];
   if (notice) lines.push(notice.message);
@@ -1350,7 +1341,7 @@ async function addParsed(parsed, emptyMessage, notice = null) {
     result([e && e.message ? e.message : 'The topics could not be saved, so the bank is as it was. Try again, or free some space on this device.'], 'error');
     return false;
   }
-  lines.push(`${merged.added === 0 ? 'No new topics' : T.count(merged.added, 'topic')} added. ${droppedWords(parsed.dropped, merged)}`.trim());
+  lines.push(`${merged.added === 0 ? 'No new topics' : T.count(merged.added, 'topic')} added. ${T.droppedWords(parsed.dropped, merged, LIMITS)}`.trim());
   result(lines, notice ? 'caution' : '');
   renderTopics();
   return true;
@@ -1385,6 +1376,9 @@ async function addFile() {
   const tags = tagsFromInput();
   if (tags === null) return;
   try {
+    if (file.size > LIMITS.fileBytes) {
+      throw new BankError('too-big', 'That file is larger than 1 MB. Save the topics as a plain .txt file with one topic per line.');
+    }
     const bytes = new Uint8Array(await file.arrayBuffer());
     const read = readTopicFile(bytes);
     const parsed = parseTopics(read.text, { tags });
@@ -2142,7 +2136,7 @@ async function boot() {
   } catch (e) {
     warn(e && e.message ? e.message : MESSAGES.unavailable);
   }
-  app.round = R.restoreRound(app.store.current.get(finished));
+  app.round = R.restoreRound(app.store.current.get(finished), formats.ballot.categories);
   // A recording cannot carry on across a reload; what it kept up to then stays with the round.
   if (app.round && (app.round.recording === 'on' || app.round.recording === 'starting')) app.round = { ...app.round, recording: 'interrupted' };
   await sweepRecordings();

@@ -109,3 +109,23 @@ export function settingsStatus(storage, pending) {
 export function prepCueListKey(timer) {
   return JSON.stringify([timer.fired, timer.durationMs, timer.cues]);
 }
+
+/**
+ * Plain-English summary of topics skipped when adding a pasted or uploaded list.
+ * Keeps the per-list limit and full-bank limit separate with matching singular/plural wording.
+ */
+export function droppedWords(dropped, merged, limits) {
+  const bits = [];
+  if (merged.duplicate) bits.push(`${count(merged.duplicate, 'topic was', 'topics were')} already in your bank`);
+  if (dropped.duplicate) bits.push(`${count(dropped.duplicate, 'repeat')} skipped`);
+  if (dropped.tooLong) bits.push(`${count(dropped.tooLong, 'line')} longer than ${limits.topicChars} characters skipped`);
+  if (dropped.overLimit) {
+    const max = limits.topicsPerImport.toLocaleString('en-US');
+    bits.push(`${count(dropped.overLimit, 'topic')} skipped because one list can hold ${max} topics`);
+  }
+  if (merged.overLimit) {
+    const max = limits.bankTopics.toLocaleString('en-US');
+    bits.push(`${count(merged.overLimit, 'topic')} skipped because your bank is full at ${max} topics`);
+  }
+  return bits.length ? `${bits.join(', ')}.` : '';
+}

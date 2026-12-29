@@ -204,8 +204,9 @@ export function toRecord(round, { id, now, demo }) {
  * Checks a round read back from storage. Returns it when every part is usable, null otherwise, so a damaged or
  * older saved round is dropped instead of breaking the page.
  * @param {unknown} raw
+ * @param {{id: string}[]} [categories]
  */
-export function restoreRound(raw) {
+export function restoreRound(raw, categories = []) {
   if (!raw || typeof raw !== 'object') return null;
   const r = /** @type {any} */ (raw);
   if (r.v !== ROUND_VERSION || !PHASES.includes(r.phase)) return null;
@@ -219,9 +220,9 @@ export function restoreRound(raw) {
   if (r.phase !== 'draw' && !(Number.isInteger(r.chosen) && r.chosen >= 0 && r.chosen < r.cards.length)) return null;
   if (r.phase === 'prep' && !r.prep) return null;
   if ((r.phase === 'speech' || r.phase === 'ballot') && !r.speech) return null;
-  if (r.phase === 'ballot' && (!r.ballot || typeof r.ballot.scores !== 'object')) return null;
+  if (r.phase === 'ballot' && (!r.ballot || !r.ballot.scores || typeof r.ballot.scores !== 'object' || Array.isArray(r.ballot.scores))) return null;
   const o = r.outline && typeof r.outline === 'object' ? r.outline : {};
-  return {
+  const restored = {
     ...r,
     decision: r.decision || null,
     prep: r.prep || null,
@@ -233,4 +234,13 @@ export function restoreRound(raw) {
       sources: typeof o.sources === 'string' ? o.sources : '',
     },
   };
+  if (r.phase === 'ballot') {
+    const blank = emptyBallot(categories);
+    restored.ballot = {
+      ...r.ballot,
+      scores: { ...blank.scores, ...r.ballot.scores },
+      notes: typeof r.ballot.notes === 'string' ? r.ballot.notes : blank.notes,
+    };
+  }
+  return restored;
 }
