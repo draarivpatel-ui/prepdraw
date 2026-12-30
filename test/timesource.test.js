@@ -123,6 +123,45 @@ test('a paused timer saved at a backward adjustment resumes correctly after relo
   assert.equal(prep.pausedAt, wall + 60_000);
 });
 
+
+test('a clock put right after a reload does not count as sleep', () => {
+  let perf = 0;
+  let wall = 1_700_000_000_000;
+  const src = makeTimeSource({ perfNow: () => perf, timeOrigin: wall, dateNow: () => wall });
+  const prep = start(createTimer({ durationMs: 120_000 }), src.now());
+  const pass = (ms, jump = 0) => {
+    perf += ms;
+    wall += ms + jump;
+    return view(prep, src.now()).countdown;
+  };
+  assert.equal(pass(3000), '1:57');
+  assert.equal(pass(1000, -3_600_000), '1:56');
+  const stored = src.forStorage({ phase: 'prep', prep });
+  assert.equal(stored.clockShiftMs, 3_600_000);
+  assert.equal(stored.prep.startedAt, prep.startedAt - 3_600_000);
+
+  // A real reload while the clock is still back starts with a time origin on the shifted clock.
+  let perf2 = 0;
+  const reload = makeTimeSource({
+    perfNow: () => perf2,
+    timeOrigin: wall,
+    dateNow: () => wall,
+    initialBackStepsMs: [3_600_000],
+  });
+  const passReloaded = (ms, jump = 0) => {
+    perf2 += ms;
+    wall += ms + jump;
+    return view(stored.prep, reload.now()).countdown;
+  };
+  assert.equal(passReloaded(1000), '1:55');
+  const fresh = start(createTimer({ durationMs: 120_000 }), reload.now());
+  assert.equal(reload.forStorage({ phase: 'prep', prep: fresh }).prep.startedAt, fresh.startedAt, 'a round begun on the shifted clock is not moved again');
+  assert.equal(passReloaded(1000, 3_600_000), '1:54');
+  const again = reload.forStorage(stored);
+  assert.equal(again.prep.startedAt, prep.startedAt, 'the stored timer returns to the corrected clock');
+  assert.equal(again.clockShiftMs, undefined);
+});
+
 test('a timer started before a sleep shows the wall-clock elapsed time after it', () => {
   let perf = 0;
   let wall = 1_700_000_000_000;

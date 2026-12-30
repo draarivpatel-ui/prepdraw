@@ -22,9 +22,47 @@ import { byId, el, focusAfterUndo, nextFrame, reducedMotion, typingInto } from '
 import * as motion from './motion.js';
 import * as sound from './sound.js';
 
-const clock = makeTimeSource({ onWallChange: () => {
-  if (app.round) saveRound();
-} });
+const CLOCK_BACK_KEY = `${PREFIX}clock-back`;
+
+function sessionBox() {
+  try {
+    return globalThis.sessionStorage || null;
+  } catch {
+    return null;
+  }
+}
+
+function readClockBackSteps() {
+  const box = sessionBox();
+  if (!box) return [];
+  try {
+    const raw = box.getItem(CLOCK_BACK_KEY);
+    const value = raw ? JSON.parse(raw) : [];
+    return Array.isArray(value) ? value.filter((ms) => Number.isFinite(ms) && ms > 0) : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberClockBackSteps() {
+  const box = sessionBox();
+  if (!box) return;
+  try {
+    const steps = clock.backStepsMs;
+    if (steps.length) box.setItem(CLOCK_BACK_KEY, JSON.stringify(steps));
+    else box.removeItem(CLOCK_BACK_KEY);
+  } catch {
+    // Without session storage the correction is still right in this page; only a reload before it forgets it.
+  }
+}
+
+const clock = makeTimeSource({
+  initialBackStepsMs: readClockBackSteps(),
+  onWallChange: () => {
+    rememberClockBackSteps();
+    if (app.round) saveRound();
+  },
+});
 const now = () => clock.now();
 
 const VIEWS = ['round', 'topics', 'log', 'settings'];
@@ -2137,6 +2175,7 @@ async function boot() {
     warn(e && e.message ? e.message : MESSAGES.unavailable);
   }
   app.round = R.restoreRound(app.store.current.get(finished), formats.ballot.categories);
+  if (app.round && clock.adoptBackMs(app.round.clockShiftMs)) rememberClockBackSteps();
   // A recording cannot carry on across a reload; what it kept up to then stays with the round.
   if (app.round && (app.round.recording === 'on' || app.round.recording === 'starting')) app.round = { ...app.round, recording: 'interrupted' };
   await sweepRecordings();

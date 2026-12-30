@@ -9,7 +9,7 @@
 // Both inputs are injected so the tests can drive it.
 
 /**
- * @param {{perfNow?: () => number, timeOrigin?: number, dateNow?: () => number, thresholdMs?: number, onWallChange?: () => void}} [options]
+ * @param {{perfNow?: () => number, timeOrigin?: number, dateNow?: () => number, thresholdMs?: number, onWallChange?: () => void, initialBackStepsMs?: number[]}} [options]
  */
 export function makeTimeSource({
   perfNow = () => performance.now(),
@@ -17,20 +17,24 @@ export function makeTimeSource({
   dateNow = () => Date.now(),
   thresholdMs = 2000,
   onWallChange = () => {},
+  initialBackStepsMs = [],
 } = {}) {
   // The browser's time origin may still reflect a correction made before this page opened.
   const initial = dateNow() - perfNow();
   let offset = Math.abs(initial - timeOrigin) > thresholdMs ? initial : timeOrigin;
-  // Every time the clock was set back and not yet put right again, as a positive length.
-  let setBack = [];
+  // Every time the clock was set back and not yet put right again, as a positive length. A reload starts its
+  // steady reference on the shifted clock, so these steps alone do not say how far the wall clock is behind it.
+  let setBack = initialBackStepsMs.filter((ms) => Number.isFinite(ms) && ms > 0);
+  let skewMs = 0;
   const total = () => setBack.reduce((sum, ms) => sum + ms, 0);
   // A person who puts a clock right by hand misses by a few seconds, after a large step by a little more.
   const near = (gap, ms) => Math.abs(gap - ms) <= Math.max(thresholdMs, 5000, ms / 100);
   const resync = () => {
-    const gap = dateNow() - (offset + perfNow() - total());
+    const gap = dateNow() - (offset + perfNow() - skewMs);
     if (Math.abs(gap) <= thresholdMs) return false;
     if (gap < 0) {
       setBack.push(-gap);
+      skewMs -= gap;
       onWallChange();
       return true;
     }
@@ -43,9 +47,13 @@ export function makeTimeSource({
     }
     const undone = gap > all || near(gap, all) ? all : setBack[one];
     setBack = undone === all ? [] : setBack.filter((_, i) => i !== one);
+    skewMs -= undone;
     const rest = gap - undone;
     if (rest > thresholdMs) offset += rest;
-    else if (rest < -thresholdMs) setBack.push(-rest);
+    else if (rest < -thresholdMs) {
+      setBack.push(-rest);
+      skewMs -= rest;
+    }
     onWallChange();
     return true;
   };
@@ -55,16 +63,33 @@ export function makeTimeSource({
       return offset + perfNow();
     },
     resync,
-    // On reload the next page starts from the corrected wall clock.
+    /** Remembers the shift a restored round was written with, for a second tab without this tab's session note. */
+    adoptBackMs(ms) {
+      if (!Number.isFinite(ms) || ms <= 0 || total() !== 0) return false;
+      setBack = [ms];
+      return true;
+    },
+    // On reload the next page starts from the wall clock as it is then. skewMs is how far this page's steady clock
+    // is ahead of that wall clock, so moving timestamps by the opposite amount writes them on the wall clock.
+    // clockShiftMs remembers the correction itself; it is not applied a second time.
     forStorage(round) {
-      const wallShift = -total();
-      if (!wallShift) return round;
+      const want = total();
+      const wallShift = -skewMs;
+      if (!want && !wallShift && !round.clockShiftMs) return round;
       const key = round.phase === 'draw' ? 'decision' : round.phase;
       const timer = round[key];
-      if (!timer || !['running', 'paused'].includes(timer.status)) return round;
-      const shifted = { ...timer, startedAt: timer.startedAt + wallShift };
-      if (timer.pausedAt !== null) shifted.pausedAt += wallShift;
-      return { ...round, [key]: shifted };
+      const out = { ...round };
+      if (timer && ['running', 'paused'].includes(timer.status)) {
+        const shifted = { ...timer, startedAt: timer.startedAt + wallShift };
+        if (timer.pausedAt !== null) shifted.pausedAt += wallShift;
+        out[key] = shifted;
+      }
+      if (want) out.clockShiftMs = want;
+      else delete out.clockShiftMs;
+      return out;
+    },
+    get backStepsMs() {
+      return [...setBack];
     },
     get offsetMs() {
       return offset;
