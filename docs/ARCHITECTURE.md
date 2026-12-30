@@ -119,6 +119,7 @@ it out as `dist/js/engine/formats-data.js`, a module the page imports. Node test
 | Settings | localStorage | `prepdraw:v1:settings` |
 | Round in progress, one for each tab that has one | localStorage | `prepdraw:v1:current`, or `prepdraw:v1:current:` and random letters while that is taken |
 | Which round is this tab's | sessionStorage | `prepdraw:v1:round` |
+| By how much the clock was set back in this tab | sessionStorage | `prepdraw:v1:clock-back` |
 | Log of rounds | IndexedDB `prepdraw` | object store `rounds` (fallback: `prepdraw:v1:table:rounds`) |
 | Topic bank | IndexedDB `prepdraw` | object store `topics` (fallback: `prepdraw:v1:table:topics`) |
 | Recordings | IndexedDB `prepdraw` | object store `recordings` (none when IndexedDB is unavailable) |

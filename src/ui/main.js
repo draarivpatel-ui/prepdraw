@@ -38,7 +38,8 @@ const clock = makeTimeSource({
   initialBackStepsMs: readClockBackSteps(),
   onWallChange: () => {
     try {
-      sessionStorage.setItem(CLOCK_BACK_KEY, JSON.stringify(clock.backStepsMs));
+      if (clock.backStepsMs.length) sessionStorage.setItem(CLOCK_BACK_KEY, JSON.stringify(clock.backStepsMs));
+      else sessionStorage.removeItem(CLOCK_BACK_KEY);
     } catch {
       // Without session storage the page itself is still right, only a reload forgets the step.
     }
