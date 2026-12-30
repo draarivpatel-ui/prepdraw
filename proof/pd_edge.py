@@ -278,7 +278,7 @@ def scenario_reload(context, url, out, prefix):
     ok_time, time_note = prep_loss_check(c0, c1, elapsed, slack=4)
     controls = controls_report(page, ['#prep-pause', '#prep-finish', '#o-answer', '#o-sources'])
     picture = shot(page, out, f'{prefix}-reload-prep.png')
-    shifted = shift_saved_timer(page, 55000)
+    shifted = shift_saved_timer(page, 65000)
     page.reload(wait_until='load')
     wait_ready(page)
     after_age = state(page)
