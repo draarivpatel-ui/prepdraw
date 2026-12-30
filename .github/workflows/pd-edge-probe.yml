@@ -21,3 +21,5 @@ jobs:
           which google-chrome chromium chromium-browser firefox || true
           date -u +%s
           python3 -m pip --version
+          (sudo timeout 25 rtcwake -m mem -s 5 && echo rtcwake-ok) || echo rtcwake-failed
+          date -u +%s
