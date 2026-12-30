@@ -36,7 +36,7 @@ Everything Prepdraw keeps stays in your browser on your device: settings and the
 the log, topic lists and any recordings in the browser's database (IndexedDB), and a copy of its own files in the
 browser's cache for offline use. Unless the browser agrees to keep that data (Prepdraw asks when you save a round or
 turn recording on), the browser may clear it on its own when space runs short or the site goes unused for a while, so
-the Log says which applies and offers a download. The microphone is asked for only when you turn recording on. The page's
+the Log says which applies and offers a download. The microphone is asked for when you turn recording on, and again when a speech starts with recording on. The page's
 Content-Security-Policy blocks page scripts from fetching data. The service worker fetches Prepdraw's own files
 for offline use. There are no analytics, outside fonts or outside scripts. [PRIVACY.md](PRIVACY.md) has the details.
 
