@@ -39,7 +39,7 @@ jobs:
         run: python3 proof/pd_edge.py --browser ${{ matrix.browser }} --out "$RUNNER_TEMP/pd-edge"
       - name: Upload proof
         if: always()
-        uses: actions/upload-artifact@bbbca2cf2b4a00e1b5ffdf5d70f8f242cfc00c8d # v6.0.0
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: pd-edge-${{ matrix.browser }}
           path: ${{ runner.temp }}/pd-edge
