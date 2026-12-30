@@ -222,7 +222,7 @@ test('the built site holds no third-party address except the rule-book and topic
   try {
     const { out } = await build({ root: dir });
     const f = loadFormats();
-    const allowed = new Set(['http://www.w3.org/2000/svg']);
+    const allowed = new Set(['http://www.w3.org/2000/svg', 'https://aariv.xyz/prepdraw/', 'https://aariv.xyz/prepdraw/docs/og-preview.png']);
     for (const s of Object.values(f.sources)) for (const k of ['url', 'landing']) if (s[k]) allowed.add(s[k]);
     for (const s of f.topicSources) allowed.add(s.url);
     const found = new Map();
@@ -233,8 +233,8 @@ test('the built site holds no third-party address except the rule-book and topic
     }
     const strangers = [...found].filter(([u]) => !allowed.has(u)).map(([u, where]) => `${where}: ${u}`);
     assert.deepEqual(strangers, []);
-    // And none of them is in a place the page would load from (only formats-data.js and the SVG namespace hold any).
-    assert.deepEqual([...new Set([...found.values()])].sort(), ['assets/icon.svg', 'js/engine/formats-data.js']);
+    // The social preview meta is inert in a browser; executable and loading elements are checked separately.
+    assert.deepEqual([...new Set([...found.values()])].sort(), ['assets/icon.svg', 'index.html', 'js/engine/formats-data.js']);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
