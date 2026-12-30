@@ -37,12 +37,25 @@ def clock_seconds(text):
     return -value if neg else value
 
 
-def wait_ready(page, timeout=15000):
-    page.wait_for_function("document.documentElement.dataset.ready === 'true'", timeout=timeout)
-
-
 def wait_expr(page, expr, timeout=10000):
-    page.wait_for_function(f"!!({expr})", timeout=timeout)
+    # Playwright's own wait_for_function evals its predicate inside the page, which Prepdraw's CSP rightly refuses.
+    # Runtime evaluation is not blocked, so poll it here instead.
+    end = time.monotonic() + timeout / 1000
+    last = None
+    while time.monotonic() < end:
+        try:
+            if page.evaluate(f"!!({expr})"):
+                return
+        except Exception as e:
+            last = e
+        page.wait_for_timeout(50)
+    if last:
+        raise TimeoutError(f'timed out waiting for {expr}; last evaluation error: {last}')
+    raise TimeoutError(f'timed out waiting for {expr}')
+
+
+def wait_ready(page, timeout=15000):
+    wait_expr(page, "document.documentElement.dataset.ready === 'true'", timeout)
 
 
 def visible(page, selector):
@@ -307,7 +320,7 @@ def scenario_offline(context, url, out, prefix):
     bag = []
     page = open_page(context, url, bag)
     try:
-        page.wait_for_function("['ready','unsupported','failed'].includes(document.documentElement.dataset.offline)", timeout=22000)
+        wait_expr(page, "['ready','unsupported','failed'].includes(document.documentElement.dataset.offline)", 22000)
     except Exception:
         pass
     offline_state = state(page)['offline']
@@ -512,14 +525,14 @@ def key_round(page, at_prep=None):
         return False, {'reason': 'finish prep not reached by Shift Tab'}
     page.keyboard.press('Enter')
     wait_expr(page, "!document.getElementById('screen-speech').hidden")
-    page.keyboard.press(' ')
+    page.keyboard.press('Space')
     page.wait_for_timeout(900)
-    page.keyboard.press(' ')
+    page.keyboard.press('Space')
     wait_expr(page, "!document.getElementById('screen-ballot').hidden")
     found, _ = tab_until(page, "document.activeElement && document.activeElement.matches('input[name^=\"score-\"]')", 80)
     if not found:
         return False, {'reason': 'a ballot score was not reached by keyboard'}
-    page.keyboard.press(' ')
+    page.keyboard.press('Space')
     found, _ = tab_until(page, "document.activeElement && document.activeElement.id === 'b-notes'", 100)
     if not found:
         return False, {'reason': 'notes field not reached by keyboard'}
