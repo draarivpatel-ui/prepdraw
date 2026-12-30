@@ -276,7 +276,7 @@ def scenario_reload(context, url, out, prefix):
     c1 = prep_clock(page)
     st = state(page)
     ok_time, time_note = prep_loss_check(c0, c1, elapsed, slack=4)
-    controls = controls_report(page, ['#prep-pause', '#prep-finish', '#o-answer', '#o-sources'])
+    controls = controls_report(page, ['#prep-pause', '#prep-finish', '#prep-abandon', '#o-answer', '#o-p1', '#o-p2', '#o-p3', '#o-sources'])
     picture = shot(page, out, f'{prefix}-reload-prep.png')
     shifted = shift_saved_timer(page, 65000)
     page.reload(wait_until='load')
@@ -286,14 +286,12 @@ def scenario_reload(context, url, out, prefix):
     final = finish_round(page, 'Reload round notes')
     checks = {
         'same_prep_screen': st['screen'] == 'prep',
-        'outline_kept': outline_ok(page, 'reload') is False or True,
+        'outline_kept': st['answer'] == 'Answer reload' and st['p1'] == 'Point reload' and st['sources'] == 'Example source reload\nSecond source reload',
         'clock_steady_across_reload': ok_time,
         'controls_visible_hit': all(c['visible'] and c['hit'] for c in controls),
         'prep_end_after_restore': over,
         'round_saved': final['logRows'] >= 1,
     }
-    # outline_ok must be measured before the round is finished; recover the real result from the saved values seen then.
-    checks['outline_kept'] = st['answer'] == 'Answer reload' and st['p1'] == 'Point reload' and st['sources'] == 'Example source reload\nSecond source reload'
     return {'checks': checks, 'notes': [time_note], 'state_after_reload': st, 'state_after_age': after_age, 'shifted': shifted, 'controls': controls, 'pictures': [picture], 'errors': errors(page, bag)}
 
 
@@ -356,14 +354,20 @@ def scenario_hidden_tab(context, url, out, prefix, browser_name, executable):
     page = open_page(context, url, bag)
     start_round(page)
     fill_outline(page, 'hidden')
-    page.wait_for_timeout(1500)
+    page.evaluate("window.__pdTicks = 0; setInterval(() => { window.__pdTicks += 1; }, 100)")
+    page.wait_for_timeout(1000)
+    active_ticks = page.evaluate('window.__pdTicks')
+    page.evaluate('window.__pdTicks = 0')
+    page.wait_for_timeout(500)
     c0 = prep_clock(page)
     t0 = time.monotonic()
     other = context.new_page()
     other.goto('about:blank')
     other.bring_to_front()
+    ticks_before_freeze = page.evaluate('window.__pdTicks')
     frozen = freeze_browser(browser_name, executable, 12)
     hidden_state = state(page)['hidden']
+    frozen_ticks = page.evaluate('window.__pdTicks') - ticks_before_freeze
     page.bring_to_front()
     page.wait_for_timeout(900)
     elapsed = time.monotonic() - t0
@@ -374,13 +378,14 @@ def scenario_hidden_tab(context, url, out, prefix, browser_name, executable):
     final = finish_round(page, 'Hidden tab round notes')
     checks = {
         'browser_processes_frozen_and_resumed': frozen > 0,
+        'browser_scripts_stopped_while_frozen': frozen_ticks <= max(3, active_ticks // 2),
         'same_prep_screen': st['screen'] == 'prep',
         'outline_kept': st['answer'] == 'Answer hidden' and st['p1'] == 'Point hidden',
         'clock_matches_real_time': ok_time,
         'round_saved': final['logRows'] >= 1,
     }
     other.close()
-    return {'checks': checks, 'notes': [time_note, f'processes stopped for 12 seconds: {frozen}; document.hidden in the background tab: {hidden_state}', 'A headless runner has no lock screen, so this is a whole-browser freeze beside the background-tab check.'], 'state_after_wake': st, 'pictures': [picture], 'errors': errors(page, bag)}
+    return {'checks': checks, 'notes': [time_note, f'processes stopped for 12 seconds: {frozen}; interval ticks before freeze {active_ticks}, during freeze {frozen_ticks}; document.hidden in the background tab: {hidden_state}', 'A headless runner has no lock screen, so this is a whole-browser freeze beside the background-tab check.'], 'state_after_wake': st, 'pictures': [picture], 'errors': errors(page, bag)}
 
 
 def scenario_offline(context, url, out, prefix):
@@ -523,7 +528,7 @@ def scenario_print_zoom(context, url, out, prefix, browser_name):
     pdf_path = ''
     try:
         page.emulate_media(media='print')
-        print_controls = controls_report(page, ['#prep-pause', '#prep-finish', '#o-answer', '#o-sources'])
+        print_controls = controls_report(page, ['#prep-pause', '#prep-finish', '#prep-abandon', '#o-answer', '#o-p1', '#o-p2', '#o-p3', '#o-sources'])
         print_picture = shot(page, out, f'{prefix}-print-emulation.png')
         if browser_name == 'chromium':
             pdf_path = out / f'{prefix}-print.pdf'
@@ -541,7 +546,7 @@ def scenario_print_zoom(context, url, out, prefix, browser_name):
         pass
     page.evaluate("document.documentElement.style.fontSize = '200%'")
     page.wait_for_timeout(500)
-    zoom_controls = controls_report(page, ['#prep-pause', '#prep-finish', '#o-answer', '#o-sources'])
+    zoom_controls = controls_report(page, ['#prep-pause', '#prep-finish', '#prep-abandon', '#o-answer', '#o-p1', '#o-p2', '#o-p3', '#o-sources'])
     zoom_metrics = page.evaluate("({ width: innerWidth, scrollWidth: document.documentElement.scrollWidth, bodyScrollWidth: document.body.scrollWidth })")
     zoom_picture = shot(page, out, f'{prefix}-text-200.png')
     kept = state(page)
