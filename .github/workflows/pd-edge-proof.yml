@@ -1,0 +1,66 @@
+name: pd edge proof
+on:
+  push:
+    branches:
+      - 'proof/pd-edge-*'
+permissions:
+  contents: read
+jobs:
+  browsers:
+    name: edge ${{ matrix.browser }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Install Playwright for Python
+        run: python3 -m pip install --user playwright==1.66.1
+      - name: Install Chromium
+        if: matrix.browser == 'chromium'
+        run: python3 -m playwright install chromium
+      - name: Install Firefox
+        if: matrix.browser == 'firefox'
+        run: python3 -m playwright install firefox
+      - name: Install WebKit
+        if: matrix.browser == 'webkit'
+        run: python3 -m playwright install --with-deps webkit
+      - name: Run the edge rounds
+        id: rounds
+        run: python3 proof/pd_edge.py --browser ${{ matrix.browser }} --out "$RUNNER_TEMP/pd-edge"
+      - name: Upload proof
+        if: always()
+        uses: actions/upload-artifact@bbbca2cf2b4a00e1b5ffdf5d70f8f242cfc00c8d # v6.0.0
+        with:
+          name: pd-edge-${{ matrix.browser }}
+          path: ${{ runner.temp }}/pd-edge
+          if-no-files-found: error
+  suite:
+    name: full unit suite
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Start Chrome once
+        continue-on-error: true
+        run: time timeout 90 google-chrome --headless=new --user-data-dir="$RUNNER_TEMP/first-start" --no-first-run --dump-dom about:blank
+      - name: Run every test
+        run: node --test --test-concurrency=2 "test/**/*.test.js"
+        env:
+          PREPDRAW_REQUIRE_BROWSER: '1'
