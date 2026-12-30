@@ -63,31 +63,18 @@ export function makeTimeSource({
       return offset + perfNow();
     },
     resync,
-    /** Remembers the shift a restored round was written with, for a second tab without this tab's session note. */
-    adoptBackMs(ms) {
-      if (!Number.isFinite(ms) || ms <= 0 || total() !== 0) return false;
-      setBack = [ms];
-      return true;
-    },
     // On reload the next page starts from the wall clock as it is then. skewMs is how far this page's steady clock
     // is ahead of that wall clock, so moving timestamps by the opposite amount writes them on the wall clock.
-    // clockShiftMs remembers the correction itself; it is not applied a second time.
     forStorage(round) {
-      const want = total();
-      const wallShift = -skewMs;
-      if (!want && !wallShift && !round.clockShiftMs) return round;
+      if (!skewMs) return round;
       const key = round.phase === 'draw' ? 'decision' : round.phase;
       const timer = round[key];
-      const out = { ...round };
-      if (timer && ['running', 'paused'].includes(timer.status)) {
-        const shifted = { ...timer, startedAt: timer.startedAt + wallShift };
-        if (timer.pausedAt !== null) shifted.pausedAt += wallShift;
-        out[key] = shifted;
-      }
-      if (want) out.clockShiftMs = want;
-      else delete out.clockShiftMs;
-      return out;
+      if (!timer || !['running', 'paused'].includes(timer.status)) return round;
+      const shifted = { ...timer, startedAt: timer.startedAt - skewMs };
+      if (timer.pausedAt !== null) shifted.pausedAt -= skewMs;
+      return { ...round, [key]: shifted };
     },
+    /** What a reload of this tab has to know, see initialBackStepsMs. */
     get backStepsMs() {
       return [...setBack];
     },

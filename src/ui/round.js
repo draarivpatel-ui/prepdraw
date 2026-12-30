@@ -234,7 +234,6 @@ export function restoreRound(raw, categories = []) {
       sources: typeof o.sources === 'string' ? o.sources : '',
     },
   };
-  if (!Number.isFinite(restored.clockShiftMs) || restored.clockShiftMs < 0) delete restored.clockShiftMs;
   if (r.phase === 'ballot') {
     const blank = emptyBallot(categories);
     restored.ballot = {

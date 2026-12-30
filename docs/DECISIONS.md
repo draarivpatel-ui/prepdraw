@@ -111,10 +111,11 @@ compares it with `Date.now()`. A forward gap over 2 seconds counts as sleep. A b
 shifts the reference for later sleeps and the saved timer's timestamps, not the elapsed time on screen. When the clock
 then jumps forward by the same amount (within 5 seconds, or one percent of a large step) or by more, that part is the correction taken back, not a
 sleep. Only the time beyond it counts. A smaller forward jump still counts as sleep, because the page cannot tell the
-two apart. The step back is remembered in the tab's session and with the saved timer, because a real reload while the
+two apart. The step back is remembered in the tab's session, because a real reload while the
 clock is still back gets a new browser time origin on the shifted clock. Without that note, putting the clock right after
 the reload looks like sleep. Saved timer timestamps are written on the wall clock as it stands at that save, so a round
-begun after such a reload is not moved twice. A correction made after the tab is fully closed cannot be told apart from elapsed time.
+begun after such a reload is not moved twice. It is not kept with the round: a clock that was rightly set back would then hide a real sleep days later. A correction made after
+the tab is closed, or in a tab opened while the clock was back, cannot be told apart from elapsed time.
 Small corrections below 2 seconds are ignored, so the display never stutters. On return to a hidden or frozen tab (`visibilitychange`,
 `focus`, `pageshow`, `resume`) the page re-reads the clock and redraws at once, so a cue that Chrome's timer throttling held
 back fires with its lateness. A cue up to 90 seconds late (Chrome wakes a long-hidden page about once a minute, and a

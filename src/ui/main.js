@@ -24,42 +24,24 @@ import * as sound from './sound.js';
 
 const CLOCK_BACK_KEY = `${PREFIX}clock-back`;
 
-function sessionBox() {
-  try {
-    return globalThis.sessionStorage || null;
-  } catch {
-    return null;
-  }
-}
-
+/** The steps by which the computer clock was set back in this tab and not yet put right (docs/DECISIONS.md D17). */
 function readClockBackSteps() {
-  const box = sessionBox();
-  if (!box) return [];
   try {
-    const raw = box.getItem(CLOCK_BACK_KEY);
-    const value = raw ? JSON.parse(raw) : [];
-    return Array.isArray(value) ? value.filter((ms) => Number.isFinite(ms) && ms > 0) : [];
+    const steps = JSON.parse(sessionStorage.getItem(CLOCK_BACK_KEY));
+    return Array.isArray(steps) ? steps : [];
   } catch {
     return [];
-  }
-}
-
-function rememberClockBackSteps() {
-  const box = sessionBox();
-  if (!box) return;
-  try {
-    const steps = clock.backStepsMs;
-    if (steps.length) box.setItem(CLOCK_BACK_KEY, JSON.stringify(steps));
-    else box.removeItem(CLOCK_BACK_KEY);
-  } catch {
-    // Without session storage the correction is still right in this page; only a reload before it forgets it.
   }
 }
 
 const clock = makeTimeSource({
   initialBackStepsMs: readClockBackSteps(),
   onWallChange: () => {
-    rememberClockBackSteps();
+    try {
+      sessionStorage.setItem(CLOCK_BACK_KEY, JSON.stringify(clock.backStepsMs));
+    } catch {
+      // Without session storage the page itself is still right, only a reload forgets the step.
+    }
     if (app.round) saveRound();
   },
 });
@@ -2175,7 +2157,6 @@ async function boot() {
     warn(e && e.message ? e.message : MESSAGES.unavailable);
   }
   app.round = R.restoreRound(app.store.current.get(finished), formats.ballot.categories);
-  if (app.round && clock.adoptBackMs(app.round.clockShiftMs)) rememberClockBackSteps();
   // A recording cannot carry on across a reload; what it kept up to then stays with the round.
   if (app.round && (app.round.recording === 'on' || app.round.recording === 'starting')) app.round = { ...app.round, recording: 'interrupted' };
   await sweepRecordings();
