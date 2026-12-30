@@ -1,0 +1,23 @@
+name: pd edge probe
+on:
+  push:
+    branches:
+      - 'proof/pd-edge-*'
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Probe runner
+        run: |
+          set -x
+          whoami
+          sudo -n true && echo sudo-ok || echo sudo-no
+          timedatectl 2>&1 | head -8 || true
+          python3 --version
+          node --version
+          which google-chrome chromium chromium-browser firefox || true
+          date -u +%s
+          python3 -m pip --version
