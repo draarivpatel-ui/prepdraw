@@ -27,7 +27,9 @@ folder on its own address, so the practice room opens offline. It never reads yo
 | A copy of Prepdraw's own pages, styles, fonts and scripts | The browser's cache (Cache Storage), `prepdraw-` and a version | Delete all, a new version of Prepdraw, clearing the site's data, or the browser clearing it on its own |
 
 So that two open tabs do not mix up their rounds, each tab notes which round is its own (the round's key and random id)
-in session storage, `prepdraw:v1:round`, until the round ends or the tab is closed.
+in session storage, `prepdraw:v1:round`, until the round ends or the tab is closed. If the computer clock is set back
+while a tab is open, it also notes by how many milliseconds, `prepdraw:v1:clock-back`, until the clock is put right or
+the tab is closed.
 
 When the browser will not open its database (some private windows), the log and topic lists are kept in local storage
 instead, and moved into the database the next time it opens. When the browser refuses local storage too, Prepdraw

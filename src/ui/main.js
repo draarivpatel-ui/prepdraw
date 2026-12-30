@@ -22,9 +22,30 @@ import { byId, el, focusAfterUndo, nextFrame, reducedMotion, typingInto } from '
 import * as motion from './motion.js';
 import * as sound from './sound.js';
 
-const clock = makeTimeSource({ onWallChange: () => {
-  if (app.round) saveRound();
-} });
+const CLOCK_BACK_KEY = `${PREFIX}clock-back`;
+
+/** The steps by which the computer clock was set back in this tab and not yet put right (docs/DECISIONS.md D17). */
+function readClockBackSteps() {
+  try {
+    const steps = JSON.parse(sessionStorage.getItem(CLOCK_BACK_KEY));
+    return Array.isArray(steps) ? steps : [];
+  } catch {
+    return [];
+  }
+}
+
+const clock = makeTimeSource({
+  initialBackStepsMs: readClockBackSteps(),
+  onWallChange: () => {
+    try {
+      if (clock.backStepsMs.length) sessionStorage.setItem(CLOCK_BACK_KEY, JSON.stringify(clock.backStepsMs));
+      else sessionStorage.removeItem(CLOCK_BACK_KEY);
+    } catch {
+      // Without session storage the page itself is still right, only a reload forgets the step.
+    }
+    if (app.round) saveRound();
+  },
+});
 const now = () => clock.now();
 
 const VIEWS = ['round', 'topics', 'log', 'settings'];
