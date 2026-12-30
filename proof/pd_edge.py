@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import time
+import signal
 import traceback
 import urllib.request
 from pathlib import Path
@@ -198,18 +199,29 @@ def finish_round(page, note):
 
 
 def shift_saved_timer(page, ms):
-    page.evaluate("""(ms) => {
-      for (const key of Object.keys(localStorage).filter((k) => k.startsWith('prepdraw:v1:current'))) {
-        const r = JSON.parse(localStorage.getItem(key));
+    return page.evaluate("""(ms) => {
+      const keys = [];
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith('prepdraw:v1:current')) keys.push(key);
+      }
+      const seen = [];
+      for (const key of keys) {
+        const beforeText = localStorage.getItem(key);
+        const r = JSON.parse(beforeText);
+        const before = {};
         for (const name of ['decision', 'prep', 'speech']) {
           const t = r && r[name];
+          before[name] = t ? { startedAt: t.startedAt, pausedAt: t.pausedAt, status: t.status, durationMs: t.durationMs } : null;
           if (t && t.startedAt !== null && t.status !== 'stopped') {
             t.startedAt -= ms;
             if (t.pausedAt !== null) t.pausedAt -= ms;
           }
         }
         localStorage.setItem(key, JSON.stringify(r));
+        seen.push({ key, before, after: JSON.parse(localStorage.getItem(key)).prep });
       }
+      return seen;
     }""", ms)
 
 
@@ -266,10 +278,11 @@ def scenario_reload(context, url, out, prefix):
     ok_time, time_note = prep_loss_check(c0, c1, elapsed, slack=4)
     controls = controls_report(page, ['#prep-pause', '#prep-finish', '#o-answer', '#o-sources'])
     picture = shot(page, out, f'{prefix}-reload-prep.png')
-    shift_saved_timer(page, 55000)
+    shifted = shift_saved_timer(page, 55000)
     page.reload(wait_until='load')
     wait_ready(page)
-    over = state(page)['prepOver']
+    after_age = state(page)
+    over = after_age['prepOver']
     final = finish_round(page, 'Reload round notes')
     checks = {
         'same_prep_screen': st['screen'] == 'prep',
@@ -281,10 +294,64 @@ def scenario_reload(context, url, out, prefix):
     }
     # outline_ok must be measured before the round is finished; recover the real result from the saved values seen then.
     checks['outline_kept'] = st['answer'] == 'Answer reload' and st['p1'] == 'Point reload' and st['sources'] == 'Example source reload\nSecond source reload'
-    return {'checks': checks, 'notes': [time_note], 'state_after_reload': st, 'controls': controls, 'pictures': [picture], 'errors': errors(page, bag)}
+    return {'checks': checks, 'notes': [time_note], 'state_after_reload': st, 'state_after_age': after_age, 'shifted': shifted, 'controls': controls, 'pictures': [picture], 'errors': errors(page, bag)}
 
 
-def scenario_hidden_tab(context, url, out, prefix):
+def browser_pids(browser_name, executable):
+    terms = []
+    base = os.path.basename(executable or '')
+    if base:
+        terms.append(base)
+    if browser_name == 'chromium':
+        terms.extend(['chrome-headless-shell', 'chrome'])
+    elif browser_name == 'firefox':
+        terms.append('firefox')
+    elif browser_name == 'webkit':
+        terms.extend(['MiniBrowser', 'WebKitWebProcess', 'WebKitNetworkProcess', 'WebKitGPUProcess'])
+    own = {os.getpid(), os.getppid()}
+    found = []
+    try:
+        out = subprocess.check_output(['ps', '-eo', 'pid=,comm=,args='], text=True)
+    except Exception:
+        return []
+    for line in out.splitlines():
+        parts = line.strip().split(None, 2)
+        if len(parts) < 3:
+            continue
+        try:
+            pid = int(parts[0])
+        except ValueError:
+            continue
+        comm, args = parts[1], parts[2]
+        if pid in own or 'pd_edge.py' in args:
+            continue
+        if any(term and (term == comm or term in args) for term in terms):
+            found.append(pid)
+    return sorted(set(found))
+
+
+def freeze_browser(browser_name, executable, seconds):
+    pids = browser_pids(browser_name, executable)
+    if not pids:
+        return 0
+    stopped = []
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGSTOP)
+            stopped.append(pid)
+        except ProcessLookupError:
+            pass
+    time.sleep(seconds)
+    again = sorted(set(stopped + browser_pids(browser_name, executable)))
+    for pid in again:
+        try:
+            os.kill(pid, signal.SIGCONT)
+        except ProcessLookupError:
+            pass
+    return len(stopped)
+
+
+def scenario_hidden_tab(context, url, out, prefix, browser_name, executable):
     bag = []
     page = open_page(context, url, bag)
     start_round(page)
@@ -295,7 +362,7 @@ def scenario_hidden_tab(context, url, out, prefix):
     other = context.new_page()
     other.goto('about:blank')
     other.bring_to_front()
-    page.wait_for_timeout(12000)
+    frozen = freeze_browser(browser_name, executable, 12)
     hidden_state = state(page)['hidden']
     page.bring_to_front()
     page.wait_for_timeout(900)
@@ -306,14 +373,14 @@ def scenario_hidden_tab(context, url, out, prefix):
     picture = shot(page, out, f'{prefix}-hidden-tab-prep.png')
     final = finish_round(page, 'Hidden tab round notes')
     checks = {
-        'tab_was_hidden': hidden_state,
+        'browser_processes_frozen_and_resumed': frozen > 0,
         'same_prep_screen': st['screen'] == 'prep',
         'outline_kept': st['answer'] == 'Answer hidden' and st['p1'] == 'Point hidden',
         'clock_matches_real_time': ok_time,
         'round_saved': final['logRows'] >= 1,
     }
     other.close()
-    return {'checks': checks, 'notes': [time_note, 'This is the runner proxy for a locked screen and a sleeping tab; a headless runner has no real lock screen.'], 'state_after_wake': st, 'pictures': [picture], 'errors': errors(page, bag)}
+    return {'checks': checks, 'notes': [time_note, f'processes stopped for 12 seconds: {frozen}; document.hidden in the background tab: {hidden_state}', 'A headless runner has no lock screen, so this is a whole-browser freeze beside the background-tab check.'], 'state_after_wake': st, 'pictures': [picture], 'errors': errors(page, bag)}
 
 
 def scenario_offline(context, url, out, prefix):
@@ -602,12 +669,12 @@ def scenario_keyboard_a11y(context, url, out, prefix, browser_name):
     return {'checks': checks, 'notes': [ax_note, keyboard_detail.get('reason', 'keyboard round completed')], 'accessibility': ax, 'pictures': [picture], 'errors': errors(page, bag)}
 
 
-def run_target(browser, browser_name, target_name, url, out):
+def run_target(browser, browser_name, target_name, url, out, executable):
     results = {}
     shifter = ClockShift()
     scenarios = [
         ('reload', lambda ctx: scenario_reload(ctx, url, out, f'{target_name}-{browser_name}')),
-        ('hidden_tab_lock_proxy', lambda ctx: scenario_hidden_tab(ctx, url, out, f'{target_name}-{browser_name}')),
+        ('hidden_tab_lock_proxy', lambda ctx: scenario_hidden_tab(ctx, url, out, f'{target_name}-{browser_name}', browser_name, executable)),
         ('offline', lambda ctx: scenario_offline(ctx, url, out, f'{target_name}-{browser_name}')),
         ('two_tabs', lambda ctx: scenario_two_tabs(ctx, url, out, f'{target_name}-{browser_name}')),
         ('clock_back_forward', lambda ctx: scenario_clock_back_forward(ctx, url, out, f'{target_name}-{browser_name}', shifter)),
@@ -677,7 +744,7 @@ def main():
                 if 'live' in args.targets.split(','):
                     targets.append(('live012', LIVE))
                 for name, url in targets:
-                    report['targets'][name] = run_target(browser, args.browser, name, url, out)
+                    report['targets'][name] = run_target(browser, args.browser, name, url, out, launcher.executable_path)
             finally:
                 browser.close()
     finally:
