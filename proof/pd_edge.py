@@ -305,7 +305,7 @@ def browser_pids(browser_name, executable):
     elif browser_name == 'firefox':
         terms.append('firefox')
     elif browser_name == 'webkit':
-        terms.extend(['MiniBrowser', 'WebKitWebProcess', 'WebKitNetworkProcess', 'WebKitGPUProcess'])
+        terms.extend(['MiniBrowser', 'WebKitWebProcess', 'WebKitNetworkProcess', 'WebKitGPUProcess', 'WPEWebProcess', 'WPENetworkProcess', 'WPEGPUProcess'])
     own = {os.getpid(), os.getppid()}
     found = []
     try:
