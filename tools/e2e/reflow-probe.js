@@ -140,13 +140,15 @@ const AUDIT = `(() => {
   };
   const allBreakHosts = [...document.querySelectorAll(hostSelector)];
   const breakHosts = allBreakHosts.filter((host) => !host.parentElement || !host.parentElement.closest(hostSelector));
+  const contentWidth = (e) => {
+    const st = getComputedStyle(e);
+    return e.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight);
+  };
   const wordRe = /[\\p{L}\\p{N}]+(?:['’][\\p{L}\\p{N}]+)?/gu;
   for (const host of breakHosts) {
     if (!visible(host) || host.closest('[hidden]')) continue;
-    const st = getComputedStyle(host);
-    const padX = parseFloat(st.paddingLeft) + parseFloat(st.paddingRight);
-    const available = host.clientWidth - padX;
-    if (available < 8) continue;
+    const hostWidth = contentWidth(host);
+    if (hostWidth < 8) continue;
     const walker2 = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
     const local = new Set();
     for (let node = walker2.nextNode(); node; node = walker2.nextNode()) {
@@ -163,6 +165,15 @@ const AUDIT = `(() => {
         const rects = [...range.getClientRects()].filter((r) => r.width > 0.5 && r.height > 0.5);
         const lines = [...new Set(rects.map((r) => Math.round(r.top / 2)))];
         if (lines.length < 2) continue;
+        let lineHost = parent;
+        if (!lineHost.clientWidth) lineHost = host;
+        let available = contentWidth(lineHost);
+        if (lineHost === host && parent === host && host.tagName === 'LABEL') {
+          const control = host.querySelector('input');
+          const st = getComputedStyle(host);
+          if (control && st.display === 'grid') available -= control.getBoundingClientRect().width + parseFloat(st.columnGap);
+        }
+        if (available < 8) continue;
         const width = measureWord(node, word);
         const key = describe(host) + '|' + word + '|' + match.index + '|' + Math.round(rects[0].top);
         if (local.has(key)) continue;
