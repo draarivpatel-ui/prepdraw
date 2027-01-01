@@ -2015,12 +2015,12 @@ input[type="number"] {
   }
 
   .card-text {
-    font-size: min(var(--text-lg), 12.2vw);
+    font-size: min(var(--text-lg), 12.3vw);
   }
 
   .topic-card .card-text,
   .speech-topic {
-    font-size: min(var(--text-xl), 12.2vw);
+    font-size: min(var(--text-xl), 12.3vw);
   }
 
   h1,
