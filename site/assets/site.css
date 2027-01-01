@@ -291,11 +291,9 @@ main {
 
 .btn {
   display: inline-flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: var(--space-xs);
-  max-width: 100%;
   min-height: 2.75rem;
   padding: var(--space-xs) var(--space-md);
   border: var(--rule-hair) solid var(--color-rule-strong);
@@ -307,8 +305,7 @@ main {
   font-weight: var(--weight-strong);
   line-height: var(--leading-snug);
   text-decoration: none;
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
+  white-space: nowrap;
   cursor: pointer;
   transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
 }
@@ -1951,6 +1948,15 @@ input[type="number"] {
 
   .custom-numbers input[type="number"] {
     max-width: none;
+  }
+}
+
+@media (max-width: 19em) {
+  .btn {
+    flex-wrap: wrap;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: break-word;
   }
 }
 
