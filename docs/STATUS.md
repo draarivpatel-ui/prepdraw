@@ -78,7 +78,7 @@ words, the voice and those fixes, and **draft 3 carries them** (not yet reviewed
   1534 frames, 1920x1080 at 30 fps, AAC stereo 48 kHz; audio stream MD5 `2946cfab...5d78d`, the same as drafts 1
   and 2. Draft 2 is kept as `docs/film/prepdraw-launch-draft-v1.mp4` (the same blob git already held). Picture
   recaptured from this commit's working tree in a scratch copy, then deleted.
-- Fixes: the end card shows `aariv.me/prepdraw` (reads at 640x360); Save round (S11) and the TFA rows (S14) are clear
+- Fixes: the end card shows `aariv.xyz/prepdraw/` (reads at 640x360); Save round (S11) and the TFA rows (S14) are clear
   of the captions; S02, S12, S13 and S14 push in on one readable thing each; S10 keeps the time card whole; the 25:00
   cue reads through its flash (the app fix above, plus a push in on the cues); the band runs on S02 to S14 including
   S13 (S01 keeps the app's own footer line). FILM.md has the table, with the frame times checked.

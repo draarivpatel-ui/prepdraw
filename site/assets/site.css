@@ -276,6 +276,13 @@ main {
   list-style: none;
 }
 
+.foot a,
+.sources-list a {
+  display: inline-block;
+  padding-block: var(--space-2xs);
+  margin-block: calc(-1 * var(--space-2xs));
+}
+
 .foot a {
   white-space: nowrap;
 }
@@ -284,9 +291,12 @@ main {
 
 .btn {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: var(--space-xs);
+  min-width: 0;
+  max-width: 100%;
   min-height: 2.75rem;
   padding: var(--space-xs) var(--space-md);
   border: var(--rule-hair) solid var(--color-rule-strong);
@@ -298,7 +308,8 @@ main {
   font-weight: var(--weight-strong);
   line-height: var(--leading-snug);
   text-decoration: none;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   cursor: pointer;
   transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
 }
@@ -381,6 +392,7 @@ main {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  min-width: 0;
   gap: var(--space-sm);
 }
 
@@ -408,6 +420,7 @@ input[type="search"],
 textarea,
 select {
   width: 100%;
+  min-width: 0;
   min-height: 2.75rem;
   padding: var(--space-xs) var(--space-sm);
   border: var(--rule-hair) solid var(--color-rule-strong);
@@ -516,10 +529,14 @@ input[type="file"]::file-selector-button:active {
 }
 
 .check {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
   gap: var(--space-xs);
   font-weight: var(--weight-body);
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 
@@ -1183,6 +1200,7 @@ details > summary:active {
 .cue-label {
   position: relative;
   z-index: 1;
+  overflow-wrap: anywhere;
 }
 
 .outline {
@@ -1385,6 +1403,7 @@ details > summary:active {
 
 .scale {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2xs);
 }
 
@@ -1702,8 +1721,14 @@ details > summary:active {
 .settings section {
   display: grid;
   gap: var(--space-sm);
+  min-width: 0;
   padding-top: var(--space-md);
   border-top: var(--rule-hair) solid var(--color-rule);
+}
+
+.settings section > *,
+.inline {
+  min-width: 0;
 }
 
 .settings h2 {
@@ -1747,6 +1772,7 @@ input[type="number"] {
 .inline .check + .check {
   margin-top: 0;
 }
+
 
 /* Motion: one authored moment (the draw), only when the reader has not asked for less --------------------------- */
 
@@ -1927,5 +1953,30 @@ input[type="number"] {
 
   .custom-numbers input[type="number"] {
     max-width: none;
+  }
+}
+/* Large browser text makes an em narrow long before a 100% phone reaches it. These rules use em, so the ordinary
+   phone layout is unchanged; only text that is large compared with the window gets the extra room it needs. They
+   sit after the normal width rules so they can override those rules only inside this narrower measured width. */
+@media (max-width: 15em) {
+  .clock {
+    font-size: min(var(--text-clock-s), 32vw);
+  }
+
+  .stage-clock {
+    font-size: min(var(--text-stage-s), 32vw);
+  }
+
+  .cue-edit,
+  .cues li,
+  .log-table td,
+  .timecard {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 13em) {
+  .stages ol {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
