@@ -342,7 +342,7 @@ async function openRoom(srv, lane, font) {
   await page.send('Emulation.setLocaleOverride', { locale: 'en-US' });
   if (lane.dsf) await page.send('Emulation.setDeviceMetricsOverride', { width: lane.width, height: lane.height, deviceScaleFactor: lane.dsf, mobile: lane.width < 600 });
   await page.send('Page.addScriptToEvaluateOnNewDocument', {
-    source: `(() => { let seed = 0x2f6e2b1; Math.random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }; })()`,
+    source: `(() => { let seed = 0x2f6e2b1; Math.random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }; const fixed = 1798826400000; Date.now = () => fixed; Object.defineProperty(performance, 'now', { value: () => 0 }); })()`,
   });
   await goto(page, `${srv.url}app/`);
   return { chrome, page };
