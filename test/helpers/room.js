@@ -32,16 +32,17 @@ after(async () => {
 
 /**
  * A fresh Chrome (empty profile) on the practice room.
- * @param {{width?: number, motion?: 'reduce' | 'no-preference', theme?: 'light' | 'dark', timezone?: string, init?: string}} options
+ * @param {{width?: number, height?: number, fontSize?: number, motion?: 'reduce' | 'no-preference', theme?: 'light' | 'dark', timezone?: string, init?: string}} options
  */
-export async function openRoom({ width = 1280, motion = 'reduce', theme = 'light', timezone = 'America/Chicago', init = '' } = {}) {
-  const chrome = await launchChrome({ width, height: 900 });
+export async function openRoom({ width = 1280, height = 900, fontSize = 16, motion = 'reduce', theme = 'light', timezone = 'America/Chicago', init = '' } = {}) {
+  const chrome = await launchChrome({ width, height });
   const { page } = chrome;
   await trapErrors(page);
   if (init) await page.send('Page.addScriptToEvaluateOnNewDocument', { source: init });
   await page.send('Page.addScriptToEvaluateOnNewDocument', {
     source: `window.__said = []; document.addEventListener('DOMContentLoaded', () => { const a = document.getElementById('announcer'); if (a) new MutationObserver(() => { if (a.textContent) window.__said.push(a.textContent); }).observe(a, { childList: true, characterData: true, subtree: true }); });`,
   });
+  if (fontSize !== 16) await page.send('Page.setFontSizes', { fontSizes: { standard: fontSize, fixed: fontSize } });
   await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: motion }, { name: 'prefers-color-scheme', value: theme }] });
   await page.send('Emulation.setTimezoneOverride', { timezoneId: timezone });
   await page.send('Emulation.setLocaleOverride', { locale: 'en-US' });
