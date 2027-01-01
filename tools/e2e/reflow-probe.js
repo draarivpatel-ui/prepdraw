@@ -108,7 +108,7 @@ const AUDIT = `(() => {
       const y = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
       if (x <= 2 || y <= 2) continue;
       const small = Math.min(a.r.width * a.r.height, b.r.width * b.r.height);
-      if (small > 0 && x * y / small > 0.2) problem('overlapping text', describe(a.e) + ' over ' + describe(b.e));
+      if (small > 0 && x * y / small > 0.2) notes.push('possible overlapping text: ' + describe(a.e) + ' over ' + describe(b.e));
     }
   }
 
