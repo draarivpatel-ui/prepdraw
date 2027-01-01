@@ -295,13 +295,13 @@ async function pressShiftTab(page) {
 }
 
 async function focusAudit(page) {
-  await page.evaluate(`document.activeElement && document.activeElement.blur()`);
+  await page.evaluate(`document.body.setAttribute('tabindex', '-1'); document.body.focus()`);
   const n = await page.evaluate(MARK_FOCUSABLE);
   const forwardHidden = [];
   const backwardHidden = [];
   const forwardSeen = new Set();
   const backwardSeen = new Set();
-  for (let i = 0; i < n + 4; i += 1) {
+  for (let i = 0; i < n + 6; i += 1) {
     await press(page, 'Tab');
     const a = await page.evaluate(ACTIVE_INFO);
     if (a.k !== undefined) {
@@ -309,7 +309,7 @@ async function focusAudit(page) {
       if (a.xRatio < 0.98 || a.yRatio <= 0.05) forwardHidden.push(a);
     }
   }
-  for (let i = 0; i < n + 4; i += 1) {
+  for (let i = 0; i < n + 6; i += 1) {
     await pressShiftTab(page);
     const a = await page.evaluate(ACTIVE_INFO);
     if (a.k !== undefined) {
@@ -317,6 +317,7 @@ async function focusAudit(page) {
       if (a.xRatio < 0.98 || a.yRatio <= 0.05) backwardHidden.push(a);
     }
   }
+  await page.evaluate(`document.body.removeAttribute('tabindex')`);
   const missedForward = await page.evaluate(`[...document.querySelectorAll('[data-reflow-k]')].filter((e) => !${JSON.stringify([...forwardSeen])}.includes(Number(e.dataset.reflowK))).map((e) => e.id || e.outerHTML.slice(0, 90))`);
   const missedBackward = await page.evaluate(`[...document.querySelectorAll('[data-reflow-k]')].filter((e) => !${JSON.stringify([...backwardSeen])}.includes(Number(e.dataset.reflowK))).map((e) => e.id || e.outerHTML.slice(0, 90))`);
   return { count: n, forwardSeen: forwardSeen.size, backwardSeen: backwardSeen.size, missedForward, missedBackward, forwardHidden, backwardHidden };

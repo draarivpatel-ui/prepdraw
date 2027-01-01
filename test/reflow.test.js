@@ -53,7 +53,6 @@ test('standalone links keep a 24 px target at ordinary browser text', { skip }, 
   }
 });
 
-
 test('at 150% browser text and 320 px the fitting clocks and topic keep their full size', { skip }, async () => {
   const { chrome, page } = await openRoom({ width: 320, height: 640, fontSize: 24 });
   try {
