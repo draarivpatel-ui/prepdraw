@@ -354,7 +354,7 @@ async function runCombo(srv, laneName, lane, font, out) {
       b.id = 'reflow-word-control';
       b.type = 'button';
       b.textContent = 'Extraordinary';
-      b.style.cssText = 'display:block;width:34px;min-width:0;padding:0;border:0;font:16px sans-serif;overflow-wrap:anywhere;line-height:20px;';
+      b.style.cssText = 'display:block;width:34px;min-width:0;padding:0;border:0;font:16px sans-serif;overflow-wrap:anywhere;white-space:normal;line-height:20px;';
       document.body.append(b);
     })()`);
     const controlAudit = await page.evaluate(AUDIT);
