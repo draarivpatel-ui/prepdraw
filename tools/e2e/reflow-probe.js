@@ -147,7 +147,7 @@ const AUDIT = `(() => {
     const st = getComputedStyle(e);
     return e.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight);
   };
-  const wordRe = /[\\p{L}\\p{N}]+(?:['’][\\p{L}\\p{N}]+)?/gu;
+  const wordRe = /[\\p{L}\\p{N}]+(?:['\\u2019][\\p{L}\\p{N}]+)?/gu;
   for (const host of breakHosts) {
     if (!visible(host) || host.closest('[hidden]')) continue;
     const hostWidth = contentWidth(host);
