@@ -317,7 +317,7 @@ async function focusAudit(page) {
       if (a.xRatio < 0.98 || a.yRatio <= 0.05) backwardHidden.push(a);
     }
   }
-  await page.evaluate(`document.body.removeAttribute('tabindex')`);
+  await page.evaluate(`document.body.removeAttribute('tabindex'); document.activeElement && document.activeElement.blur()`);
   const missedForward = await page.evaluate(`[...document.querySelectorAll('[data-reflow-k]')].filter((e) => !${JSON.stringify([...forwardSeen])}.includes(Number(e.dataset.reflowK))).map((e) => e.id || e.outerHTML.slice(0, 90))`);
   const missedBackward = await page.evaluate(`[...document.querySelectorAll('[data-reflow-k]')].filter((e) => !${JSON.stringify([...backwardSeen])}.includes(Number(e.dataset.reflowK))).map((e) => e.id || e.outerHTML.slice(0, 90))`);
   return { count: n, forwardSeen: forwardSeen.size, backwardSeen: backwardSeen.size, missedForward, missedBackward, forwardHidden, backwardHidden };
