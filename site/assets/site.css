@@ -2019,6 +2019,10 @@ input[type="number"] {
 }
 
 @media (max-width: 13em) {
+  .btn-big {
+    padding-inline: var(--space-md);
+  }
+
   .stages ol {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
