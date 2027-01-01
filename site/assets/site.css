@@ -1773,7 +1773,6 @@ input[type="number"] {
   margin-top: 0;
 }
 
-
 /* Motion: one authored moment (the draw), only when the reader has not asked for less --------------------------- */
 
 @keyframes flash {
@@ -1955,6 +1954,7 @@ input[type="number"] {
     max-width: none;
   }
 }
+
 @media (max-width: 15em) {
   .clock {
     font-size: min(var(--text-clock-s), 32vw);
