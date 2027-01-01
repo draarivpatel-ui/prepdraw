@@ -279,8 +279,6 @@ main {
 .foot a,
 .sources-list a {
   display: inline-block;
-  padding-block: var(--space-2xs);
-  margin-block: calc(-1 * var(--space-2xs));
 }
 
 .foot a {
