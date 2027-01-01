@@ -140,7 +140,7 @@ const AUDIT = `(() => {
   };
   const allBreakHosts = [...document.querySelectorAll(hostSelector)];
   const breakHosts = allBreakHosts.filter((host) => !host.parentElement || !host.parentElement.closest(hostSelector));
-  const wordRe = /[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)?/gu;
+  const wordRe = /[\\p{L}\\p{N}]+(?:['’][\\p{L}\\p{N}]+)?/gu;
   for (const host of breakHosts) {
     if (!visible(host) || host.closest('[hidden]')) continue;
     const st = getComputedStyle(host);
