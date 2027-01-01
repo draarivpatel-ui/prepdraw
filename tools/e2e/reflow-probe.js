@@ -418,6 +418,7 @@ async function runCombo(srv, laneName, lane, font, out) {
     await click(page, '#speech-stop');
     await wait(page, `!document.getElementById('screen-ballot').hidden`);
     await capture('ballot');
+    await page.evaluate(`Date.now = () => ${Date.UTC(2027,0,1,18,13,0)}`);
     await seedDemoRounds(page);
     await page.evaluate(`location.hash = '#log'`);
     await wait(page, `!document.getElementById('view-log').hidden && document.querySelectorAll('#log-rows tr').length >= 6`);
