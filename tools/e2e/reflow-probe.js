@@ -392,7 +392,7 @@ async function runCombo(srv, laneName, lane, font, out) {
       const proofFull = ['prep-running', 'speech-running', 'speech-over', 'topics'].includes(name)
         && ((lane.width === 320 && (font === 24 || font === 32)) || (lane.width === 390 && font === 32)
           || (name === 'topics' && font === 16 && [320, 390].includes(lane.width)));
-      const fullPage = proofFull || (['setup', 'prep-running', 'speech-running', 'ballot', 'log', 'settings'].includes(name)
+      const fullPage = proofFull || (['setup', 'prep-running', 'speech-running', 'speech-over', 'ballot', 'log', 'settings'].includes(name)
         && ((lane.width === 320 && (font === 24 || font === 32)) || (lane.width === 390 && font === 16)
           || (name === 'log' && font === 16 && [768, 1024, 1440].includes(lane.width))
           || (['setup', 'log', 'settings'].includes(name) && font === 16 && [390, 1024, 1440].includes(lane.width))
