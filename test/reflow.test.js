@@ -21,7 +21,8 @@ const REFLOW_CHECK = `(() => {
     return true;
   };
   const name = (e) => (e.id ? '#' + e.id : e.tagName.toLowerCase() + (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\\s+/).join('.') : '')) + ' "' + (e.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 50) + '"';
-  if (html.scrollWidth > html.clientWidth + 1) problems.push('sideways scroll ' + html.scrollWidth + ' > ' + html.clientWidth);
+  const scrollW = Math.max(html.scrollWidth, document.body ? document.body.scrollWidth : 0);
+  if (scrollW > html.clientWidth + 1) problems.push('sideways scroll ' + scrollW + ' > ' + html.clientWidth);
   for (const e of document.querySelectorAll('.stages li')) {
     if (visible(e) && e.scrollWidth > e.clientWidth + 1) problems.push('stage step overflows: ' + e.textContent.trim());
   }
@@ -37,6 +38,23 @@ const REFLOW_CHECK = `(() => {
   }
   return { problems, scrollWidth: html.scrollWidth, clientWidth: html.clientWidth };
 })()`;
+
+test('standalone links keep a 24 px target at ordinary browser text', { skip }, async () => {
+  const { chrome, page } = await openRoom({ width: 320, height: 640 });
+  try {
+    const smallTargets = async () => await page.evaluate(`[...document.querySelectorAll('.foot a, .sources-list a')]
+      .filter((e) => e.getClientRects().length && !e.closest('.visually-hidden'))
+      .map((e) => ({ text: e.textContent.trim(), width: e.getBoundingClientRect().width, height: e.getBoundingClientRect().height }))
+      .filter((r) => r.width < 24 || r.height < 24)`);
+    const start = await smallTargets();
+    await page.evaluate(`location.hash = '#topics'`);
+    await wait(page, `!document.getElementById('view-topics').hidden`);
+    const topics = await smallTargets();
+    assert.deepEqual({ start, topics }, { start: [], topics: [] });
+  } finally {
+    await chrome.close();
+  }
+});
 
 test('at 200% browser text and 320 px the round, Log, Topics and Settings stay inside the screen', { skip, timeout: 120000 }, async () => {
   const { chrome, page } = await openRoom({ width: 320, height: 640, fontSize: 32 });
