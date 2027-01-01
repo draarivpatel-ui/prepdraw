@@ -53,6 +53,37 @@ test('standalone links keep a 24 px target at ordinary browser text', { skip }, 
   }
 });
 
+
+test('at 150% browser text and 320 px the fitting clocks and topic keep their full size', { skip }, async () => {
+  const { chrome, page } = await openRoom({ width: 320, height: 640, fontSize: 24 });
+  try {
+    await click(page, '#empty-starter');
+    await wait(page, `!document.getElementById('deal').disabled`);
+    await click(page, '#deal');
+    await wait(page, `document.querySelectorAll('.card:not(:disabled)').length > 0`);
+    await click(page, '.card[data-index="0"]');
+    await wait(page, `!document.getElementById('screen-prep').hidden`);
+    const measure = () => page.evaluate(`(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+      prepClock: parseFloat(getComputedStyle(document.getElementById('prep-clock')).fontSize),
+      topic: parseFloat(getComputedStyle(document.getElementById('prep-topic')).fontSize),
+      speechClock: parseFloat(getComputedStyle(document.getElementById('speech-clock')).fontSize),
+    }))()`);
+    const prep = await measure();
+    assert.equal(prep.scrollWidth, prep.clientWidth);
+    assert.ok(prep.prepClock >= 101.5, `prep clock ${prep.prepClock}`);
+    assert.ok(prep.topic >= 37.4, `topic ${prep.topic}`);
+    await click(page, '#prep-finish');
+    await wait(page, `!document.getElementById('screen-speech').hidden`);
+    const speech = await measure();
+    assert.equal(speech.scrollWidth, speech.clientWidth);
+    assert.ok(speech.speechClock >= 131.5, `speech clock ${speech.speechClock}`);
+  } finally {
+    await chrome.close();
+  }
+});
+
 test('at 200% browser text and 320 px the round, Log, Topics and Settings stay inside the screen', { skip, timeout: 120000 }, async () => {
   const { chrome, page } = await openRoom({ width: 320, height: 640, fontSize: 32 });
   const problems = [];

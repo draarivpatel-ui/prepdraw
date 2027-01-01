@@ -281,6 +281,10 @@ main {
   display: inline-block;
 }
 
+.sources-list a {
+  vertical-align: top;
+}
+
 .foot a {
   padding-block: 0.125rem;
   margin-block: -0.125rem;
@@ -1254,6 +1258,12 @@ details > summary:active {
   letter-spacing: -0.03em;
 }
 
+.clock-plus {
+  font-size: 0.4em;
+  letter-spacing: 0;
+  vertical-align: 0.18em;
+}
+
 .overtime {
   margin-top: var(--space-xs);
   font-weight: var(--weight-strong);
@@ -1961,6 +1971,10 @@ input[type="number"] {
 }
 
 @media (max-width: 15em) {
+  main {
+    padding-inline: var(--space-xs);
+  }
+
   .ballot,
   .groups,
   .group {
@@ -2001,12 +2015,12 @@ input[type="number"] {
   }
 
   .card-text {
-    font-size: min(var(--text-lg), 10.5vw);
+    font-size: min(var(--text-lg), 12.2vw);
   }
 
   .topic-card .card-text,
   .speech-topic {
-    font-size: min(var(--text-xl), 10.5vw);
+    font-size: min(var(--text-xl), 12.2vw);
   }
 
   h1,
@@ -2021,12 +2035,20 @@ input[type="number"] {
     overflow-wrap: break-word;
   }
 
-  .clock {
-    font-size: min(var(--text-clock-s), 32vw);
+  .clock[data-clock-chars="4"] {
+    font-size: min(var(--text-clock-s), 46vw);
   }
 
-  .stage-clock {
-    font-size: min(var(--text-stage-s), 32vw);
+  .clock[data-clock-chars="5"] {
+    font-size: min(var(--text-clock-s), 36vw);
+  }
+
+  .stage-clock[data-clock-chars="4"] {
+    font-size: min(var(--text-stage-s), 46vw);
+  }
+
+  .stage-clock[data-clock-chars="5"] {
+    font-size: min(var(--text-stage-s), 36vw);
   }
 
   .cue-edit,

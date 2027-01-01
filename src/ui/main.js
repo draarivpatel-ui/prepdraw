@@ -633,6 +633,7 @@ function renderPrepClock(v = null) {
   if (!r || r.phase !== 'prep') return;
   const vv = v || view(r.prep, now());
   const clockEl = byId('prep-clock');
+  clockEl.dataset.clockChars = String(T.mmss(r.prep.durationMs / 1000).length);
   clockEl.textContent = vv.over ? '0:00' : vv.countdown;
   clockEl.dataset.state = r.prepEnded || vv.over ? 'over' : r.prep.status;
   const pauseBtn = byId('prep-pause');
@@ -798,7 +799,10 @@ function renderSpeechClock(v = null) {
   const standing = speechStandingFor(r, vv);
   byId('speech-stage').dataset.standing = standing;
   // Past the limit the big number becomes the overtime itself, counted up in red.
-  byId('speech-clock').textContent = vv.over ? vv.overtimeText : vv.countdown;
+  const clockEl = byId('speech-clock');
+  clockEl.dataset.clockChars = String(T.mmss(r.speech.durationMs / 1000).length);
+  if (vv.over) clockEl.replaceChildren(el('span', { className: 'clock-plus', textContent: '+' }), vv.overtimeText.slice(1));
+  else clockEl.textContent = vv.countdown;
   const ot = byId('speech-overtime');
   ot.hidden = !vv.over;
   ot.textContent = vv.over ? `Spoken so far ${vv.countUp}, limit ${T.mmss(r.preset.speechMaxSeconds)}` : '';
