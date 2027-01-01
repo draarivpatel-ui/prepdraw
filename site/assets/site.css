@@ -307,7 +307,7 @@ main {
   font-weight: var(--weight-strong);
   line-height: var(--leading-snug);
   text-decoration: none;
-  white-space: normal;
+  white-space: pre-wrap;
   overflow-wrap: break-word;
   cursor: pointer;
   transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
