@@ -1991,16 +1991,16 @@ input[type="number"] {
 
   .card-face,
   .topic-card {
-    padding-inline: var(--space-sm);
+    padding-inline: var(--space-xs);
   }
 
   .card-text {
-    font-size: min(var(--text-lg), 12.5vw);
+    font-size: min(var(--text-lg), 10.5vw);
   }
 
   .topic-card .card-text,
   .speech-topic {
-    font-size: min(var(--text-xl), 12.5vw);
+    font-size: min(var(--text-xl), 10.5vw);
   }
 
   h1,
