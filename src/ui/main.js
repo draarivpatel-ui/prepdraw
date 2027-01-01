@@ -801,8 +801,8 @@ function renderSpeechClock(v = null) {
   // Past the limit the big number becomes the overtime itself, counted up in red.
   const clockEl = byId('speech-clock');
   clockEl.dataset.clockChars = String(T.mmss(r.speech.durationMs / 1000).length);
-  if (vv.over) clockEl.replaceChildren(el('span', { className: 'clock-plus', textContent: '+' }), vv.overtimeText.slice(1));
-  else clockEl.textContent = vv.countdown;
+  if (vv.over && matchMedia('(max-width: 15em)').matches) clockEl.replaceChildren(el('span', { className: 'clock-plus', textContent: '+' }), vv.overtimeText.slice(1));
+  else clockEl.textContent = vv.over ? vv.overtimeText : vv.countdown;
   const ot = byId('speech-overtime');
   ot.hidden = !vv.over;
   ot.textContent = vv.over ? `Spoken so far ${vv.countUp}, limit ${T.mmss(r.preset.speechMaxSeconds)}` : '';
