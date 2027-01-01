@@ -1,6 +1,3 @@
-// Reflow with the browser's own larger text size: the room must stay inside the viewport and its controls must keep
-// a usable size. The matrix proof measures more widths; this regression file keeps the smallest phone case in CI.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { click, seedDemoRounds, shiftRound, wait } from '../tools/e2e/app.js';

@@ -1955,9 +1955,6 @@ input[type="number"] {
     max-width: none;
   }
 }
-/* Large browser text makes an em narrow long before a 100% phone reaches it. These rules use em, so the ordinary
-   phone layout is unchanged; only text that is large compared with the window gets the extra room it needs. They
-   sit after the normal width rules so they can override those rules only inside this narrower measured width. */
 @media (max-width: 15em) {
   .clock {
     font-size: min(var(--text-clock-s), 32vw);

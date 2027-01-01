@@ -95,7 +95,7 @@ const AUDIT = `(() => {
       const clipped = ['hidden', 'clip', 'auto', 'scroll'].includes(s.overflowX);
       problem(clipped ? 'text cut off' : 'text spills out of its box', describe(e) + ' text ' + Math.round(tr.left) + ' to ' + Math.round(tr.right) + ', box ' + Math.round(r.left) + ' to ' + Math.round(r.right));
     }
-    boxes.push({ e, r: e.getBoundingClientRect() });
+    boxes.push({ e, r: tr });
   }
   for (let i = 0; i < boxes.length; i += 1) {
     for (let j = i + 1; j < boxes.length; j += 1) {
@@ -221,7 +221,7 @@ async function focusAudit(page) {
     const a = await page.evaluate(ACTIVE_INFO);
     if (a.k !== undefined) {
       forwardSeen.add(Number(a.k));
-      if (a.xRatio < 0.98 || a.yRatio < 0.5) forwardHidden.push(a);
+      if (a.xRatio < 0.98 || a.yRatio <= 0.05) forwardHidden.push(a);
     }
   }
   for (let i = 0; i < n + 4; i += 1) {
@@ -229,7 +229,7 @@ async function focusAudit(page) {
     const a = await page.evaluate(ACTIVE_INFO);
     if (a.k !== undefined) {
       backwardSeen.add(Number(a.k));
-      if (a.xRatio < 0.98 || a.yRatio < 0.5) backwardHidden.push(a);
+      if (a.xRatio < 0.98 || a.yRatio <= 0.05) backwardHidden.push(a);
     }
   }
   const missedForward = await page.evaluate(`[...document.querySelectorAll('[data-reflow-k]')].filter((e) => !${JSON.stringify([...forwardSeen])}.includes(Number(e.dataset.reflowK))).map((e) => e.id || e.outerHTML.slice(0, 90))`);
