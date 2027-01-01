@@ -2059,6 +2059,12 @@ input[type="number"] {
   }
 }
 
+@media (max-width: 320px) {
+  .stage-clock[data-clock-chars="4"] {
+    font-size: min(var(--text-stage-s), 44vw);
+  }
+}
+
 @media (max-width: 13em) {
   .btn-big {
     padding-inline: var(--space-md);
