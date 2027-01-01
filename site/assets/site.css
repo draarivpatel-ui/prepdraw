@@ -2024,9 +2024,16 @@ input[type="number"] {
   .format-facts,
   .card-text,
   .speech-topic,
-  .cue-label {
+  .cue-label,
+  .category-table th,
+  .category-table td {
     hyphens: auto;
     overflow-wrap: break-word;
+  }
+
+  .category-table th:first-child,
+  .category-table td {
+    padding-inline: var(--space-2xs) 0;
   }
 
   .clock[data-clock-chars="4"] {
