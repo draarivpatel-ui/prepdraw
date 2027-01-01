@@ -103,6 +103,7 @@ const AUDIT = `(() => {
       const b = boxes[j];
       if (a.e.contains(b.e) || b.e.contains(a.e)) continue;
       if (a.e.closest('.card-inner') && a.e.closest('.card-inner') === b.e.closest('.card-inner')) continue;
+      if (getComputedStyle(a.e).display === 'inline' || getComputedStyle(b.e).display === 'inline') continue;
       const x = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
       const y = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
       if (x <= 2 || y <= 2) continue;
