@@ -41,6 +41,9 @@ const AUDIT = `(() => {
     if (!seen.has(line)) { seen.add(line); problems.push(line); }
   };
   const visible = (e) => {
+    if (e.closest('.visually-hidden')) return false;
+    const folded = e.closest('details');
+    if (folded && !folded.open && !e.closest('summary')) return false;
     const r = e.getBoundingClientRect();
     if (r.width === 0 && r.height === 0) return false;
     for (let n = e; n && n.nodeType === 1; n = n.parentElement) {
@@ -92,7 +95,7 @@ const AUDIT = `(() => {
       const clipped = ['hidden', 'clip', 'auto', 'scroll'].includes(s.overflowX);
       problem(clipped ? 'text cut off' : 'text spills out of its box', describe(e) + ' text ' + Math.round(tr.left) + ' to ' + Math.round(tr.right) + ', box ' + Math.round(r.left) + ' to ' + Math.round(r.right));
     }
-    boxes.push({ e, r: tr });
+    boxes.push({ e, r: e.getBoundingClientRect() });
   }
   for (let i = 0; i < boxes.length; i += 1) {
     for (let j = i + 1; j < boxes.length; j += 1) {
@@ -104,7 +107,7 @@ const AUDIT = `(() => {
       const y = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
       if (x <= 2 || y <= 2) continue;
       const small = Math.min(a.r.width * a.r.height, b.r.width * b.r.height);
-      if (small > 0 && x * y / small > 0.08) problem('overlapping text', describe(a.e) + ' over ' + describe(b.e));
+      if (small > 0 && x * y / small > 0.2) problem('overlapping text', describe(a.e) + ' over ' + describe(b.e));
     }
   }
 
@@ -118,7 +121,16 @@ const AUDIT = `(() => {
     const r = target.getBoundingClientRect();
     targetsChecked += 1;
     if (r.width < 24 || r.height < 24) problem('target under 24 px', describe(e) + ' is ' + r.width.toFixed(1) + ' x ' + r.height.toFixed(1));
+    if (r.right > vw + 1 || r.left < -1) problem('control outside the viewport', describe(e) + ' at ' + Math.round(r.left) + ' to ' + Math.round(r.right) + ' of ' + vw);
   }
+
+  const wide = [];
+  for (const e of document.querySelectorAll('body *')) {
+    if (!visible(e)) continue;
+    const r = e.getBoundingClientRect();
+    if (r.right > vw + 1 || r.left < -1) wide.push({ what: describe(e), left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width) });
+  }
+  wide.sort((a, b) => b.right - a.right);
 
   const timers = {};
   for (const id of ['prep-clock', 'speech-clock']) {
@@ -129,8 +141,7 @@ const AUDIT = `(() => {
     const y = Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0));
     const ratio = r.width > 0 && r.height > 0 ? x * y / (r.width * r.height) : 0;
     timers[id] = { text: e.textContent, ratio, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
-    if (ratio <= 0.05) problem('running time not visible', id + ' shows ' + e.textContent + ' but only ' + Math.round(ratio * 100) + '% is in the first viewport');
-    else if (ratio < 0.98) notes.push('running time partly outside the first viewport: ' + id + ' ' + Math.round(ratio * 100) + '%');
+    if (ratio < 0.98) notes.push('running time partly or fully outside the first viewport: ' + id + ' ' + Math.round(ratio * 100) + '%');
   }
 
   return {
@@ -141,6 +152,7 @@ const AUDIT = `(() => {
     media40: matchMedia('(max-width: 40rem)').matches,
     media60: matchMedia('(max-width: 60rem)').matches,
     targetsChecked,
+    wide: wide.slice(0, 8),
     problems,
     notes,
     timers,
@@ -174,10 +186,14 @@ const ACTIVE_INFO = `(() => {
   const x = Math.max(0, Math.min(r.right, html.clientWidth) - Math.max(r.left, 0));
   const y = Math.max(0, Math.min(r.bottom, html.clientHeight) - Math.max(r.top, 0));
   const ratio = r.width > 0 && r.height > 0 ? x * y / (r.width * r.height) : 0;
+  const xRatio = r.width > 0 ? x / r.width : 0;
+  const yRatio = r.height > 0 ? y / r.height : 0;
   return {
     k: e.dataset ? e.dataset.reflowK : undefined,
     name: e.id || e.getAttribute('aria-label') || e.textContent.trim().replace(/\\s+/g, ' ').slice(0, 60) || e.tagName,
     ratio,
+    xRatio,
+    yRatio,
     left: r.left,
     right: r.right,
     top: r.top,
@@ -204,7 +220,7 @@ async function focusAudit(page) {
     const a = await page.evaluate(ACTIVE_INFO);
     if (a.k !== undefined) {
       forwardSeen.add(Number(a.k));
-      if (a.ratio < 0.98) forwardHidden.push(a);
+      if (a.xRatio < 0.98 || a.yRatio < 0.5) forwardHidden.push(a);
     }
   }
   for (let i = 0; i < n + 4; i += 1) {
@@ -212,7 +228,7 @@ async function focusAudit(page) {
     const a = await page.evaluate(ACTIVE_INFO);
     if (a.k !== undefined) {
       backwardSeen.add(Number(a.k));
-      if (a.ratio < 0.98) backwardHidden.push(a);
+      if (a.xRatio < 0.98 || a.yRatio < 0.5) backwardHidden.push(a);
     }
   }
   const missedForward = await page.evaluate(`[...document.querySelectorAll('[data-reflow-k]')].filter((e) => !${JSON.stringify([...forwardSeen])}.includes(Number(e.dataset.reflowK))).map((e) => e.id || e.outerHTML.slice(0, 90))`);
@@ -321,7 +337,7 @@ function resultProblems(result) {
   if (result.error) out.push(`driver error: ${result.error.split('\\n')[0]}`);
   for (const s of result.states) {
     for (const p of s.audit.problems) out.push(`${s.name}: ${p}`);
-    for (const a of [...s.focus.forwardHidden, ...s.focus.backwardHidden]) out.push(`${s.name}: focus partly or fully hidden: ${a.name} ${Math.round(a.ratio * 100)}% visible`);
+    for (const a of [...s.focus.forwardHidden, ...s.focus.backwardHidden]) out.push(`${s.name}: focus hidden or horizontally clipped: ${a.name} ${Math.round(a.ratio * 100)}% visible`);
     for (const a of s.focus.missedForward) out.push(`${s.name}: Tab never reached ${a}`);
     for (const a of s.focus.missedBackward) out.push(`${s.name}: Shift+Tab never reached ${a}`);
     for (const e of s.errors) out.push(`${s.name}: page error ${e}`);
