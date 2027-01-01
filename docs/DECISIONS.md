@@ -397,7 +397,7 @@ recording.
 
 ## Owner decisions before launch (the owner, 2026-10-27 about 16:40 CDT)
 
-- Where it lives: https://aariv.xyz/prepdraw/ (yes).
+- Where it lives: https://aariv.me/prepdraw/ (yes). The page lives at https://aariv.xyz/prepdraw/ now.
 - Licence: MIT, holder stays "The Prepdraw authors" (yes).
 - Name: Prepdraw; the owner checked, no app of that name on the App Store.
 - Starter questions and presets: approved as they are ("good").

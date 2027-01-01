@@ -104,9 +104,9 @@ The film makes no offline claim.
 Each has the exact step an agent takes after your yes. The numbered steps are APP-PLAN section 15
 (the build's planning notes, not published).
 
-1. **Where it lives.** (a) https://aariv.xyz/prepdraw/, the pick, or (b) the GitHub address only. After yes, the agent
-   does step 3, the public repository and Pages, and for (a) checks that the aariv.xyz address opens the way the other
-   project pages do.
+1. **Where it lives.** (a) https://aariv.me/prepdraw/, the pick, or (b) the GitHub address only. After yes, the agent
+   does step 3, the public repository and Pages, and for (a) checks that the aariv.me address opens the way the other
+   project pages do. The page lives at https://aariv.xyz/prepdraw/ now.
 2. **Licence holder.** MIT is in place, with the holder written as "The Prepdraw authors". After your answer, the agent
    edits one line of `LICENSE` and runs the tests again.
 3. **Name.** Prepdraw (backup Drawprep). Someone does the 30-second App Store search for the exact name, and the agent
