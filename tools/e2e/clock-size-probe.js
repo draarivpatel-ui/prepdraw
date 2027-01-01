@@ -70,11 +70,11 @@ async function main() {
         await fontAgain();
         await wait(page, `document.getElementById('speech-clock').textContent === '9:59'`);
         const countdown = await read();
-        await shiftRound(page, 10 * 60 * 1000 + 1000);
+        await shiftRound(page, 10 * 60 * 1000);
         await fontAgain();
         await wait(page, `document.getElementById('speech-clock').textContent.startsWith('+0:')`);
         const firstOvertime = await read();
-        await shiftRound(page, 58 * 1000);
+        await shiftRound(page, 59 * 1000);
         await fontAgain();
         await wait(page, `document.getElementById('speech-clock').textContent === '+1:00'`);
         const minuteOvertime = await read();
