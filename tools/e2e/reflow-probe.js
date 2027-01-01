@@ -211,6 +211,7 @@ async function pressShiftTab(page) {
 }
 
 async function focusAudit(page) {
+  await page.evaluate(`document.activeElement && document.activeElement.blur()`);
   const n = await page.evaluate(MARK_FOCUSABLE);
   const forwardHidden = [];
   const backwardHidden = [];
