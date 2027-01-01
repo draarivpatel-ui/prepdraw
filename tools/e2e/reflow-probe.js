@@ -349,6 +349,19 @@ async function runCombo(srv, laneName, lane, font, out) {
   try {
     ({ chrome } = await openRoom(srv, lane, font));
     const { page } = chrome;
+    await page.evaluate(`(() => {
+      const b = document.createElement('button');
+      b.id = 'reflow-word-control';
+      b.type = 'button';
+      b.textContent = 'Extraordinary';
+      b.style.cssText = 'display:block;width:34px;min-width:0;padding:0;border:0;font:16px sans-serif;overflow-wrap:anywhere;line-height:20px;';
+      document.body.append(b);
+    })()`);
+    const controlAudit = await page.evaluate(AUDIT);
+    await page.evaluate(`document.getElementById('reflow-word-control').remove()`);
+    const controlHits = controlAudit.brokenWords.filter((x) => x.word === 'Extraordinary');
+    result.wordDetectorControl = { hits: controlHits.length, fitsAlone: controlHits[0] ? controlHits[0].fitsAlone : null };
+    if (!controlHits.length) throw new Error('the broken-word check did not see its positive control');
     const capture = async (name) => {
       await page.evaluate('window.scrollTo(0, 0)');
       await new Promise((ok) => setTimeout(ok, 120));
