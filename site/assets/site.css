@@ -1258,12 +1258,6 @@ details > summary:active {
   letter-spacing: -0.03em;
 }
 
-.clock-plus {
-  font-size: 0.3em;
-  letter-spacing: 0;
-  vertical-align: 0.18em;
-}
-
 .overtime {
   margin-top: var(--space-xs);
   font-weight: var(--weight-strong);
@@ -2056,6 +2050,25 @@ input[type="number"] {
   .log-table td,
   .timecard {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .topic-list li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .topic-list li > .btn {
+    justify-self: start;
+  }
+
+  .tags .tag {
+    hyphens: auto;
+    overflow-wrap: break-word;
+  }
+
+  .clock-plus {
+    font-size: 0.3em;
+    letter-spacing: 0;
+    vertical-align: 0.18em;
   }
 }
 
