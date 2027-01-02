@@ -203,6 +203,8 @@ function waitForSound() {
   line.textContent = 'Cue tones resume after the first press or key.';
   const resume = (event) => {
     if (!event.isTrusted) return;
+    // Escape and the modifier keys alone do not let a page play sound: keep waiting for one that does.
+    if (navigator.userActivation && !navigator.userActivation.isActive) return;
     if (!line.hidden && app.settings.sound) sound.unlock();
     line.hidden = true;
     document.removeEventListener('keydown', resume, true);
@@ -245,9 +247,10 @@ function route() {
   if (app.view === 'settings') {
     renderSettings();
     // Recheck on entry. Only an online visit should try to rebuild the copy.
-    if (app.offline === 'ready') {
+    const settled = () => app.offline === 'ready' || app.offline === 'unknown';
+    if (settled()) {
       checkOffline().then((state) => {
-        if (app.offline === 'ready') renderOffline(state);
+        if (settled()) renderOffline(state);
       });
     }
   }

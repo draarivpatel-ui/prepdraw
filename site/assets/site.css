@@ -595,6 +595,10 @@ details > summary:active {
   background: var(--color-paper-2);
 }
 
+main > .notice {
+  margin-bottom: var(--space-md);
+}
+
 .notice[data-tone="caution"] {
   border-color: var(--color-caution);
   background: var(--color-caution-wash);

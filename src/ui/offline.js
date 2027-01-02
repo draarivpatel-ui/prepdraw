@@ -87,7 +87,7 @@ export async function keepOffline(timeoutMs = 20000) {
       const finish = () => {
         clearTimeout(timer);
         worker.removeEventListener('statechange', look);
-        ok(reg.active ? checkOffline(true, checkMs) : 'failed');
+        ok(reg.active ? checkOffline(true, checkMs) : worker.state === 'redundant' ? 'failed' : 'unknown');
       };
       const look = () => {
         if (worker.state === 'activated' || worker.state === 'redundant') finish();

@@ -312,12 +312,12 @@ test('Remove and Undo keep both stored cards when a long marker now gives them t
 });
 
 test('years at the start of questions survive periods and closing parentheses', () => {
-  for (const year of [1900, 1984, 2024, 2099]) {
+  for (const year of [1500, 1776, 1865, 1900, 2024, 2099]) {
     for (const mark of ['.', ')']) {
       const question = `${year}${mark} What changed?`;
       assert.equal(normalizeTopic(question), question);
       assert.equal(normalizeTopic(`12345. ${question}`), question);
     }
   }
-  for (const n of [1899, 2100, 19000]) assert.equal(normalizeTopic(`${n}. What changed?`), 'What changed?');
+  for (const n of [1499, 2100, 19000]) assert.equal(normalizeTopic(`${n}. What changed?`), 'What changed?');
 });

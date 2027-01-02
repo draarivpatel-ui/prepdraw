@@ -47,6 +47,20 @@ test('an update replaces a worker that cannot answer the offline check', async (
   assert.deepEqual(asked, [{ type: 'offline-copy', repair: true }]);
 });
 
+test('a first worker that is still saving at the time limit is not called a failure', async (t) => {
+  for (const [state, expected] of [['installing', 'unknown'], ['redundant', 'failed']]) {
+    const worker = Object.assign(new EventTarget(), { state });
+    const reg = { scope: SW_URL.replace('sw.js', ''), active: null, waiting: null, installing: worker };
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { register: async () => reg, getRegistration: async () => reg } });
+    globalThis.location = new URL('app/#settings', SW_URL);
+    t.after(() => {
+      delete navigator.serviceWorker;
+      delete globalThis.location;
+    });
+    assert.equal(await keepOffline(30), expected);
+  }
+});
+
 test('Delete all unregisters only the worker for the practice room', async (t) => {
   const removed = [];
   const registrations = ['/', '/prepdraw/', '/prepdraw/other/', '/another-app/'].map((path) => ({

@@ -262,6 +262,8 @@ for (const input of ['key', 'press', 'muted']) {
       const waiting = () => page.evaluate(`/first press/i.test(document.body.innerText)`);
       await page.evaluate('advance(300000)');
       assert.deepEqual(await page.evaluate('window.tones'), []);
+      // Escape is a real key that gives no right to play sound, so the notice stays.
+      await press(page, 'Escape');
       const before = await waiting();
       if (input === 'press') await mouseClick(page, '#s-cues');
       else await press(page, 'Tab');
