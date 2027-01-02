@@ -1,7 +1,7 @@
 // Browser checks for a running round across screens, tabs and reloads.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { click, pageErrors, reload, wait } from '../tools/e2e/app.js';
+import { click, mouseClick, pageErrors, press, reload, wait } from '../tools/e2e/app.js';
 import { fakeMicScript } from '../tools/e2e/fake-mic.js';
 import { addTopics, listed, openRoom, openSecondTab, RECORDINGS, saveRound, skip, text, toSpeech } from './helpers/room.js';
 
@@ -233,3 +233,38 @@ test('Settings detects a missing offline page and an online visit repairs it', {
     await chrome.close();
   }
 });
+
+// Count actual Web Audio starts, not just the announcement that goes with a cue.
+const tones = `(() => {
+  window.tones = [];
+  const start = OscillatorNode.prototype.start;
+  OscillatorNode.prototype.start = function (...args) {
+    window.tones.push(this.context.state);
+    return start.apply(this, args);
+  };
+})();`;
+
+for (const input of ['key', 'press', 'muted']) {
+  test(`restored prep waits for a first ${input} before playing tones`, { skip, timeout: 60000 }, async () => {
+    const { chrome, page } = await openRoom({ init: clock + tones });
+    try {
+      await prep(page);
+      await visit(page, 'settings');
+      if (input !== 'muted') await click(page, '#s-sound');
+      await reload(page);
+      const waiting = () => page.evaluate(`/first press/i.test(document.body.innerText)`);
+      await page.evaluate('advance(300000)');
+      assert.deepEqual(await page.evaluate('window.tones'), []);
+      const before = await waiting();
+      if (input === 'press') await mouseClick(page, '#s-cues');
+      else await press(page, 'Tab');
+      await page.evaluate('advance(420000)');
+      assert.deepEqual(await page.evaluate('window.tones'), input === 'muted' ? [] : ['running']);
+      assert.equal(before, input !== 'muted');
+      assert.equal(await waiting(), false);
+      assert.deepEqual(await pageErrors(page), []);
+    } finally {
+      await chrome.close();
+    }
+  });
+}

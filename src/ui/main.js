@@ -191,6 +191,27 @@ function cueTone(kind) {
   if (app.settings.sound) sound.tone(kind);
 }
 
+// Reuse the opening notice until a real gesture lets this page play the remaining cues. Never replay missed ones.
+function waitForSound() {
+  const r = app.round;
+  const line = byId('loading');
+  const timed = r && ((r.phase === 'prep' && !r.prepEnded) ||
+    (r.phase === 'speech' && r.speech.status === 'running') ||
+    (r.phase === 'draw' && r.decision && !view(r.decision, now()).over));
+  line.hidden = !app.settings.sound || !timed;
+  if (line.hidden) return;
+  line.textContent = 'Cue tones resume after the first press or key.';
+  const resume = (event) => {
+    if (!event.isTrusted) return;
+    if (!line.hidden && app.settings.sound) sound.unlock();
+    line.hidden = true;
+    document.removeEventListener('keydown', resume, true);
+    document.removeEventListener('click', resume, true);
+  };
+  document.addEventListener('keydown', resume, true);
+  document.addEventListener('click', resume, true);
+}
+
 function toast(text, undo = null, ms = undo ? 8000 : 4000) {
   const t = byId('toast');
   byId('toast-text').textContent = text;
@@ -552,6 +573,7 @@ function startDecisionTicker() {
       if (!mine()) return;
       renderDecision();
       announce('Decision cue. Choose a topic.');
+      byId('loading').hidden = true;
       cueTone('cue');
     },
   });
@@ -702,6 +724,7 @@ function prepOver() {
   saveRound();
   renderPrepClock();
   announce('Prep is over. Stand up and start your speech.');
+  byId('loading').hidden = true;
   cueTone('end');
   const active = document.activeElement;
   if (!active || active === document.body || active.id === 'prep-pause' || active.id === 'main') byId('prep-finish').focus();
@@ -1783,6 +1806,7 @@ let generation = 0;
  */
 function resetRoom() {
   generation += 1;
+  byId('loading').hidden = true;
   recordingAttempt += 1;
   logRead += 1;
   bankRead += 1;
@@ -2017,6 +2041,7 @@ function bindSettings() {
   });
   byId('s-sound').addEventListener('change', () => {
     saveSettings({ sound: byId('s-sound').checked });
+    byId('loading').hidden = true;
     if (app.settings.sound) {
       sound.unlock();
       sound.tone('cue');
@@ -2326,7 +2351,7 @@ async function boot() {
   opening = false;
   for (const id of pendingWipes) otherTabWiped(id);
   route();
-  // Reloaded onto another screen: the round's clocks and cues still run and sound, only their screens stay hidden.
+  // On another screen the clocks and announcements still run. Tones wait for a gesture below.
   if (app.view !== 'round') {
     if (phase() === 'prep') renderPrep();
     if (phase() === 'speech') renderSpeech();
@@ -2335,7 +2360,7 @@ async function boot() {
   // Only reads whether the browser has agreed to keep the data; the request waits for a save (D41).
   app.store.keep.state().then(renderKeep);
   document.documentElement.dataset.ready = 'true';
-  byId('loading').hidden = true;
+  waitForSound();
   if (app.round && loggedCopies(app.round).length) toast('This round is already in the Log, but this copy is different. Saving it keeps both.', null, 8000);
   if (pendingWipes.length) return;
   renderOffline('checking');
