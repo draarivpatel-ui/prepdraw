@@ -99,3 +99,21 @@ test('Delete all in a second tab closes the microphone and discards the final sl
     await chrome.close();
   }
 });
+
+test('prep cues and the end of prep still sound after a reload in Settings', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom({ init: clock });
+  try {
+    await prep(page);
+    await visit(page, 'settings');
+    await reload(page);
+    await page.evaluate('advance(300000)');
+    await wait(page, `window.__said.some(s => s.includes('Prep cue:'))`, 3000);
+    await page.evaluate('advance(1500000)');
+    await wait(page, `window.__said.some(s => s.includes('Prep is over.'))`, 3000);
+    assert.equal(await page.evaluate(`JSON.parse(localStorage.getItem('prepdraw:v1:current')).prepEnded`), true);
+    assert.equal(await page.evaluate(`document.getElementById('view-settings').hidden`), false);
+    assert.deepEqual(await pageErrors(page), []);
+  } finally {
+    await chrome.close();
+  }
+});

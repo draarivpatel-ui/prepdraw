@@ -18,7 +18,7 @@ Prepdraw is an independent practice tool, not affiliated with or endorsed by UIL
 - **The draw.** The cards are dealt face down, turned over, and you choose one. An optional decision cue (a practice
   cue, not a rule) counts down while you choose. Prep starts on the choice.
 - **Prep.** A large clock, four practice milestones you can change, and an outline pad for your answer, three points
-  and your sources.
+  and your sources. Setting the device clock forward can use up prep time, just like waking the device from sleep.
 - **Speech.** A full-screen clock with practice time signals, then the grace period or the finish-the-sentence rule,
   with overtime counted in red. Optional audio recording of the speech (off unless you turn it on), kept in the
   browser with its round, to play back, download or delete.

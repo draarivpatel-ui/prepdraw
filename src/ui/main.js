@@ -2280,6 +2280,12 @@ async function boot() {
   opening = false;
   for (const id of pendingWipes) otherTabWiped(id);
   route();
+  // Reloaded onto another screen: the round's clocks and cues still run and sound, only their screens stay hidden.
+  if (app.view !== 'round') {
+    if (phase() === 'prep') renderPrep();
+    if (phase() === 'speech') renderSpeech();
+    if (phase() === 'draw') startDecisionTicker();
+  }
   // Only reads whether the browser has agreed to keep the data; the request waits for a save (D41).
   app.store.keep.state().then(renderKeep);
   document.documentElement.dataset.ready = 'true';
