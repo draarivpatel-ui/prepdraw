@@ -236,7 +236,11 @@ function route() {
     else a.removeAttribute('aria-current');
   }
   if (app.view === 'round') renderRound();
-  if (app.view === 'topics') refreshTopics(true);
+  if (app.view === 'topics') {
+    // Show the bank loaded at boot immediately, so the controls are in the Tab order as soon as the view opens.
+    renderTopics();
+    refreshTopics();
+  }
   if (app.view === 'log') renderLog();
   if (app.view === 'settings') {
     renderSettings();
@@ -1412,12 +1416,12 @@ function inBankOrder() {
  * Reads the bank again, so topics another tab added or removed show here. Redraws only when the bank truly changed:
  * an identical answer leaves the list and its focus exactly as they are.
  */
-async function refreshTopics(opening = false) {
+async function refreshTopics() {
   const read = ++bankRead;
   try {
     const bank = (await app.store.topics.list()).sort(inBankOrder());
     if (read !== bankRead) return false;
-    if (opening || !byId('topics-count').textContent || JSON.stringify(bank) !== JSON.stringify(app.bank)) {
+    if (JSON.stringify(bank) !== JSON.stringify(app.bank)) {
       app.bank = bank;
       renderTopics();
     }
