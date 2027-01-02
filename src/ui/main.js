@@ -5,7 +5,7 @@
 
 import formats from '../engine/formats-data.js';
 import { takeCues, view } from '../engine/clock.js';
-import { customPreset, getPreset, listPresets, prepCuesFor, ruleInfo } from '../engine/formats.js';
+import { customPreset, getPreset, listPresets, prepCuesFor, ruleInfo, speechStanding } from '../engine/formats.js';
 import { BankError, LIMITS, drawTopics, mergeTopics, normalizeTags, parseTopics, readTopicFile, removeTopic, restoreTopic, topicId, topicKey } from '../engine/bank.js';
 import { newRoundId, roundAverage, setNotes, setScore, trend } from '../engine/ballot.js';
 import { MESSAGES, PREFIX, openStore } from '../engine/store.js';
@@ -774,13 +774,6 @@ function standingText(standing, preset, v) {
   return '';
 }
 
-function speechStandingFor(r, v) {
-  const limit = r.preset.speechMaxSeconds * 1000;
-  if (v.elapsedMs < limit) return 'within';
-  if (r.preset.overtimeMode === 'grace' && r.preset.graceSeconds) return v.elapsedMs <= limit + r.preset.graceSeconds * 1000 ? 'grace' : 'over';
-  return 'sentence';
-}
-
 function renderTimecard(r) {
   const card = byId('timecard');
   const signals = r.speech.cues.slice(0, r.speech.fired).filter((c) => c.kind === 'signal');
@@ -830,7 +823,7 @@ function renderSpeechClock(v = null) {
   const r = app.round;
   if (!r || r.phase !== 'speech') return;
   const vv = v || view(r.speech, now());
-  const standing = speechStandingFor(r, vv);
+  const standing = speechStanding(r.preset, vv.elapsedMs);
   byId('speech-stage').dataset.standing = standing;
   // Past the limit the big number becomes the overtime itself, counted up in red.
   const clockEl = byId('speech-clock');

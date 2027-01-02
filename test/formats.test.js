@@ -169,7 +169,8 @@ test('speech standing follows each league: finish the sentence for UIL, a grace 
   assert.equal(speechStanding(uil, 500_000), 'sentence');
   assert.equal(speechStanding(nsda, 420_000), 'grace');
   assert.equal(speechStanding(nsda, 449_999), 'grace');
-  assert.equal(speechStanding(nsda, 450_000), 'over');
+  assert.equal(speechStanding(nsda, 450_000), 'grace');
+  assert.equal(speechStanding(nsda, 450_001), 'over');
 });
 
 test('ruleInfo gives the info panel the quote and its source, or the unverified warning', () => {
