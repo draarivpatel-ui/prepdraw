@@ -1355,7 +1355,9 @@ function abandon(what) {
     if (app.decisionTicker) app.decisionTicker.stop();
     app.decisionTicker = null;
     const replaced = app.round !== null;
-    app.round = kept;
+    app.round = kept.phase === 'speech' && ['on', 'starting'].includes(kept.recording)
+      ? { ...kept, recording: 'stopped', recordingNote: 'Recording stopped when you abandoned the round. Undo did not turn the microphone back on.' }
+      : kept;
     saveRound();
     renderRound();
     focusTitle(`${kept.phase}-title`);

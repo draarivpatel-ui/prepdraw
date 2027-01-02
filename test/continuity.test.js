@@ -171,3 +171,18 @@ test('Topics and its download follow additions and removals in another tab', { s
     await chrome.close();
   }
 });
+
+test('Undo after abandoning a recorded speech explains why the microphone is off', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom({ init: fakeMicScript() });
+  try {
+    await record(page);
+    await click(page, '#speech-abandon');
+    await wait(page, 'window.__mic.open === 0');
+    await click(page, '#toast-undo');
+    assert.match(await text(page, 'speech-rec'), /abandoned/i);
+    assert.equal(await page.evaluate('window.__mic.open'), 0);
+    assert.deepEqual(await pageErrors(page), []);
+  } finally {
+    await chrome.close();
+  }
+});
