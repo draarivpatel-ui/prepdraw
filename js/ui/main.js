@@ -5,14 +5,14 @@
 
 import formats from '../engine/formats-data.js';
 import { takeCues, view } from '../engine/clock.js';
-import { customPreset, getPreset, listPresets, prepCuesFor, ruleInfo } from '../engine/formats.js';
+import { customPreset, getPreset, listPresets, prepCuesFor, ruleInfo, speechStanding } from '../engine/formats.js';
 import { BankError, LIMITS, drawTopics, mergeTopics, normalizeTags, parseTopics, readTopicFile, removeTopic, restoreTopic, topicId, topicKey } from '../engine/bank.js';
 import { newRoundId, roundAverage, setNotes, setScore, trend } from '../engine/ballot.js';
 import { MESSAGES, PREFIX, openStore } from '../engine/store.js';
 import { exportFileName, toCSV, toJSON } from '../engine/export.js';
 import { STARTER, starterTags } from '../engine/starter.js';
 import { makeAnnouncer } from './announcer.js';
-import { OFFLINE_TEXT, forget, keepOffline } from './offline.js';
+import * as offline from './offline.js';
 import { checkMicrophone, extensionFor, micProblem, recordingProblem, startRecording } from './recorder.js';
 import { runTicker } from './ticker.js';
 import { makeTimeSource } from './timesource.js';
@@ -21,6 +21,8 @@ import * as T from './text.js';
 import { byId, el, focusAfterUndo, nextFrame, reducedMotion, typingInto } from './dom.js';
 import * as motion from './motion.js';
 import * as sound from './sound.js';
+
+const { OFFLINE_TEXT, forget, keepOffline, checkOffline = keepOffline } = offline;
 
 const CLOCK_BACK_KEY = `${PREFIX}clock-back`;
 
@@ -191,6 +193,29 @@ function cueTone(kind) {
   if (app.settings.sound) sound.tone(kind);
 }
 
+// Reuse the opening notice until a real gesture lets this page play the remaining cues. Never replay missed ones.
+function waitForSound() {
+  const r = app.round;
+  const line = byId('loading');
+  const timed = r && ((r.phase === 'prep' && !r.prepEnded) ||
+    (r.phase === 'speech' && r.speech.status === 'running') ||
+    (r.phase === 'draw' && r.decision && !view(r.decision, now()).over));
+  line.hidden = !app.settings.sound || !timed;
+  if (line.hidden) return;
+  line.textContent = 'Cue tones resume after the first press or key.';
+  const resume = (event) => {
+    if (!event.isTrusted) return;
+    // Escape and the modifier keys alone do not let a page play sound: keep waiting for one that does.
+    if (navigator.userActivation && !navigator.userActivation.isActive) return;
+    if (!line.hidden && app.settings.sound) sound.unlock();
+    line.hidden = true;
+    document.removeEventListener('keydown', resume, true);
+    document.removeEventListener('click', resume, true);
+  };
+  document.addEventListener('keydown', resume, true);
+  document.addEventListener('click', resume, true);
+}
+
 function toast(text, undo = null, ms = undo ? 8000 : 4000) {
   const t = byId('toast');
   byId('toast-text').textContent = text;
@@ -215,9 +240,23 @@ function route() {
     else a.removeAttribute('aria-current');
   }
   if (app.view === 'round') renderRound();
-  if (app.view === 'topics') renderTopics();
+  if (app.view === 'topics') {
+    // Show the bank loaded at boot immediately, so the controls are in the Tab order as soon as the view opens.
+    renderTopics();
+    refreshTopics();
+  }
   if (app.view === 'log') renderLog();
-  if (app.view === 'settings') renderSettings();
+  if (app.view === 'settings') {
+    renderSettings();
+    // Recheck on entry. Only an online visit should try to rebuild the copy.
+    const settled = () => app.offline === 'ready' || app.offline === 'unknown';
+    if (settled()) {
+      checkOffline().then((state) => {
+        if (settled()) renderOffline(state);
+      });
+    }
+  }
+  renderRecLine();
 }
 
 function focusTitle(id) {
@@ -543,6 +582,7 @@ function startDecisionTicker() {
       if (!mine()) return;
       renderDecision();
       announce('Decision cue. Choose a topic.');
+      byId('loading').hidden = true;
       cueTone('cue');
     },
   });
@@ -563,8 +603,10 @@ async function choose(index) {
   saveRound();
   chosen.dataset.chosen = 'true';
   for (const c of cardEls) /** @type {HTMLButtonElement} */ (c).disabled = true;
+  const started = generation;
   try {
     await motion.choose(chosen, cardEls.filter((c) => c !== chosen));
+    if (started !== generation) return;
     const from = chosen.getBoundingClientRect();
     renderStages();
     showScreen('prep');
@@ -691,6 +733,7 @@ function prepOver() {
   saveRound();
   renderPrepClock();
   announce('Prep is over. Stand up and start your speech.');
+  byId('loading').hidden = true;
   cueTone('end');
   const active = document.activeElement;
   if (!active || active === document.body || active.id === 'prep-pause' || active.id === 'main') byId('prep-finish').focus();
@@ -738,13 +781,6 @@ function standingText(standing, preset, v) {
   if (standing === 'over') return 'Past the grace period. Finish now.';
   if (standing === 'sentence') return 'Time. Finish the sentence you are in, then stop.';
   return '';
-}
-
-function speechStandingFor(r, v) {
-  const limit = r.preset.speechMaxSeconds * 1000;
-  if (v.elapsedMs < limit) return 'within';
-  if (r.preset.overtimeMode === 'grace' && r.preset.graceSeconds) return v.elapsedMs < limit + r.preset.graceSeconds * 1000 ? 'grace' : 'over';
-  return 'sentence';
 }
 
 function renderTimecard(r) {
@@ -796,7 +832,7 @@ function renderSpeechClock(v = null) {
   const r = app.round;
   if (!r || r.phase !== 'speech') return;
   const vv = v || view(r.speech, now());
-  const standing = speechStandingFor(r, vv);
+  const standing = speechStanding(r.preset, vv.elapsedMs);
   byId('speech-stage').dataset.standing = standing;
   // Past the limit the big number becomes the overtime itself, counted up in red.
   const clockEl = byId('speech-clock');
@@ -853,6 +889,7 @@ function stopSpeaking() {
   finishRecording();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
   renderRound();
+  renderRecLine();
   focusTitle('ballot-title');
 }
 
@@ -863,7 +900,13 @@ function toggleFullscreen() {
 
 // Recording -------------------------------------------------------------------------------------------------------
 
+const RECORDING_STOPPED = 'Recording stopped. The microphone is off.';
+
 const recordingKey = (roundId) => `rec-${roundId}`;
+
+// Counts each try at recording and each stop of one, so a late answer from the browser (a permission prompt left
+// open, a microphone that answers after the speech ended) is told apart from the recording the round is on now.
+let recordingAttempt = 0;
 
 /** Why recording cannot run in this browser, or null. */
 function recordingBlocked() {
@@ -877,11 +920,15 @@ function setRecording(state, note = '') {
   renderRecLine();
 }
 
-/** The line on the Speak screen that says whether this speech is being recorded. */
+/** The line on the Speak screen that says whether this speech is being recorded. While the microphone is open it
+ *  follows the student onto the other screens, beside the storage warning, so it is never a hidden open microphone. */
 function renderRecLine() {
   const line = byId('speech-rec');
   const r = app.round;
-  if (!r || r.phase !== 'speech' || !app.settings.record) {
+  const live = !!app.recorder || (r && r.recording === 'starting');
+  const anchor = live && app.view !== 'round' ? byId('storage-warning') : byId('speech-stage');
+  if (line.previousElementSibling !== anchor) anchor.after(line);
+  if (!r || r.phase !== 'speech' || (!app.settings.record && !live && r.recording !== 'stopped')) {
     line.hidden = true;
     return;
   }
@@ -889,21 +936,24 @@ function renderRecLine() {
   const blocked = recordingBlocked();
   let text;
   let state = 'idle';
-  if (blocked) {
+  if (r.recording === 'on' && app.recorder && app.recorder.roundId === r.id) {
+    text = 'Recording. The audio stays on this device.';
+    state = 'recording';
+  } else if (r.recording === 'starting') text = 'Starting the recording.';
+  else if (r.recording === 'stopped') {
+    text = r.recordingNote || RECORDING_STOPPED;
+    state = 'problem';
+  } else if (blocked) {
     text = `Recording is on in Settings, but ${blocked.charAt(0).toLowerCase()}${blocked.slice(1)}`;
     state = 'problem';
   } else if (r.speech.status === 'idle') text = 'Recording starts when you press Start speaking. The audio stays on this device.';
-  else if (r.recording === 'on' && app.recorder && app.recorder.roundId === r.id) {
-    text = 'Recording. The audio stays on this device.';
-    state = 'recording';
-  } else if (r.recording === 'on' || r.recording === 'interrupted') {
+  else if (r.recording === 'on' || r.recording === 'interrupted') {
     text = 'The recording stopped when the page reloaded. What was recorded before that is kept with this round.';
     state = 'problem';
   } else if (r.recording === 'failed' || r.recording === 'full') {
     text = r.recordingNote || 'This speech is not being recorded.';
     state = 'problem';
-  } else if (r.recording === 'starting') text = 'Starting the recording.';
-  else text = 'This speech is not being recorded.';
+  } else text = 'This speech is not being recorded.';
   line.textContent = text;
   line.dataset.state = state;
 }
@@ -911,9 +961,11 @@ function renderRecLine() {
 async function beginRecording() {
   const r = app.round;
   if (!app.settings.record || recordingBlocked() || !r || r.phase !== 'speech' || typeof r.id !== 'string') return;
+  const attempt = ++recordingAttempt;
+  const started = generation;
   let roundId = r.id;
   const startedAt = now();
-  const mine = () => !!app.round && app.round.id === roundId && app.round.phase === 'speech' && app.round.speech.status === 'running';
+  const mine = () => attempt === recordingAttempt && app.settings.record && !!app.round && app.round.id === roundId && app.round.phase === 'speech' && app.round.speech.status === 'running';
   setRecording('starting');
   // A recording is kept under its round's id. When another tab has this round too, or has saved it, this speech gets an
   // id of its own, so neither recording replaces the other.
@@ -923,6 +975,8 @@ async function beginRecording() {
     app.round = { ...app.round, id: roundId };
     saveRound();
   }
+  // The microphone is asked for only while the speech this recording belongs to is still running.
+  if (!mine()) return;
   const id = recordingKey(roundId);
   /** @type {{blob: Blob, partial: boolean} | null} */
   let latest = null;
@@ -931,6 +985,8 @@ async function beginRecording() {
   let full = false;
   // Writes go one at a time; while one runs, only the newest recording waits (each holds everything so far).
   const keep = (blob, partial) => {
+    // Everything deleted meanwhile: nothing more is written, and a write in flight adds nothing to this round's set.
+    if (started !== generation) return writing || Promise.resolve();
     latest = { blob, partial };
     if (!writing) {
       writing = (async () => {
@@ -941,7 +997,9 @@ async function beginRecording() {
             // Saved as one piece of bytes. Chrome on Linux (159) can crash as a whole when a Blob made of earlier Blobs,
             // which is what a running recording is, goes into the database.
             const blob = new Blob([await job.blob.arrayBuffer()], { type: job.blob.type });
+            if (started !== generation) continue;
             await app.store.recordings.put({ id, roundId, blob, mime: job.blob.type || 'audio/webm', durationMs: Math.max(0, Math.round(now() - startedAt)), partial: job.partial });
+            if (started !== generation) continue;
             app.recordingIds.add(roundId);
           } catch (e) {
             if (full) continue;
@@ -967,14 +1025,14 @@ async function beginRecording() {
   try {
     rec = await startRecording({
       onData: (blob) => {
-        keep(blob, true);
+        if (mine()) keep(blob, true);
       },
       onFail: (e) => {
-        if (app.round && app.round.id === roundId) setRecording('failed', micProblem(e));
+        if (mine()) setRecording('failed', micProblem(e));
       },
     });
   } catch (e) {
-    if (app.round && app.round.id === roundId) setRecording('failed', micProblem(e));
+    if (mine()) setRecording('failed', micProblem(e));
     return;
   }
   if (!mine()) {
@@ -995,6 +1053,12 @@ async function beginRecording() {
 
 /** Stops a recording in progress and keeps it; the ballot waits on app.recSaving before it shows or saves. */
 function finishRecording() {
+  const problem = byId('s-record-problem');
+  if (problem.textContent === RECORDING_STOPPED) {
+    problem.hidden = true;
+    problem.textContent = '';
+  }
+  recordingAttempt += 1;
   const rec = app.recorder;
   if (!rec) return;
   app.recorder = null;
@@ -1033,10 +1097,13 @@ async function getRecording(roundId) {
 /** Gives a round saved under a new id the recording it had, and leaves the first where it is. */
 async function copyRecording(round, newId) {
   if (!round.recording || round.recording === 'off') return;
+  const started = generation;
   const rec = await getRecording(round.id);
   if (!rec) return;
   try {
+    if (started !== generation) return;
     await app.store.recordings.put({ ...rec, id: recordingKey(newId), roundId: newId });
+    if (started !== generation) return;
     app.recordingIds.add(newId);
   } catch {
     warn('Your round is saved, but its recording could not be copied to it. The recording is still in the Log, with the copy another tab saved.');
@@ -1268,14 +1335,18 @@ function finished(saved) {
 async function saveBallot() {
   if (phase() !== 'ballot' || app.busy) return;
   app.busy = true;
+  const started = generation;
   const problem = byId('ballot-problem');
   try {
     await app.recSaving;
+    if (started !== generation || !app.round) return;
     const record = R.toRecord(app.round, { id: typeof app.round.id === 'string' ? app.round.id : newRoundId(), now: now() });
     // Another tab may have saved this round with other notes or scores. That one stays, and this one goes beside it.
     const { saved, there, beside } = await app.store.rounds.saveBallot(record);
+    if (started !== generation) return;
     app.rounds = [saved, ...(beside ? [there] : []), ...app.rounds.filter((x) => x.id !== record.id)];
     if (beside) await copyRecording(app.round, saved.id);
+    if (started !== generation) return;
     app.round = null;
     saveRound();
     app.highlight = saved.id;
@@ -1292,8 +1363,7 @@ async function saveBallot() {
   }
 }
 
-function abandon(what) {
-  const kept = app.round;
+function leaveRecording(kept) {
   finishRecording();
   if (kept && kept.id) {
     // The recording of an abandoned or discarded round goes once its Undo has run out, unless Undo brought it back.
@@ -1305,6 +1375,11 @@ function abandon(what) {
       await removeRecording(kept.id);
     }, 8500);
   }
+}
+
+function abandon(what) {
+  const kept = app.round;
+  leaveRecording(kept);
   stopTicker();
   if (app.decisionTicker) app.decisionTicker.stop();
   app.decisionTicker = null;
@@ -1312,18 +1387,25 @@ function abandon(what) {
   saveRound();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
   renderRound();
+  renderRecLine();
   focusTitle('setup-title');
   toast(what === 'discard' ? 'Round discarded.' : 'Round abandoned.', async () => {
     // A deal or a choice may still be animating; let it finish before the round under it is swapped.
+    const started = generation;
     while (app.busy) await new Promise((ok) => setTimeout(ok, 50));
+    if (started !== generation) return;
     // Whatever runs now belongs to a newer deal (dealt inside the Undo time); stop it before the old round returns.
+    if (app.round) leaveRecording(app.round);
     stopTicker();
     if (app.decisionTicker) app.decisionTicker.stop();
     app.decisionTicker = null;
     const replaced = app.round !== null;
-    app.round = kept;
+    app.round = kept.phase === 'speech' && ['on', 'starting'].includes(kept.recording)
+      ? { ...kept, recording: 'stopped', recordingNote: 'Recording stopped when you abandoned the round. Undo did not turn the microphone back on.' }
+      : kept;
     saveRound();
     renderRound();
+    renderRecLine();
     focusTitle(`${kept.phase}-title`);
     if (replaced) toast('Your round is back. The cards dealt after it were cleared.');
   });
@@ -1331,15 +1413,47 @@ function abandon(what) {
 
 // Topics ----------------------------------------------------------------------------------------------------------
 
+// Counts each read and each change of the bank, so a slower read never puts back what a newer one already replaced.
+let bankRead = 0;
+
+/** Orders the stored bank as the bank on screen: topics keep their places here, and ones not seen yet come last. */
+function inBankOrder() {
+  const place = new Map(app.bank.map((t, i) => [t.id, i]));
+  const at = (t) => place.get(t.id) ?? place.size;
+  return (a, b) => at(a) - at(b);
+}
+
+/**
+ * Reads the bank again, so topics another tab added or removed show here. Redraws only when the bank truly changed:
+ * an identical answer leaves the list and its focus exactly as they are.
+ */
+async function refreshTopics() {
+  const read = ++bankRead;
+  try {
+    const bank = (await app.store.topics.list()).sort(inBankOrder());
+    if (read !== bankRead) return false;
+    if (JSON.stringify(bank) !== JSON.stringify(app.bank)) {
+      app.bank = bank;
+      renderTopics();
+    }
+    return true;
+  } catch (e) {
+    result(['Topics could not be read. Reload the page and try again.'], 'error');
+    return false;
+  }
+}
+
 /**
  * Applies one change to the stored bank, so topics another tab added or removed since this one read them stay as that
  * tab left them. The list keeps its order here; topics from another tab come last.
  * @param {(bank: any[]) => any[]} change
  */
 async function changeBank(change) {
-  const place = new Map(app.bank.map((t, i) => [t.id, i]));
-  const at = (t) => place.get(t.id) ?? place.size;
-  app.bank = await app.store.topics.update((stored) => change(stored.sort((a, b) => at(a) - at(b))));
+  const started = generation;
+  const bank = await app.store.topics.update((stored) => change(stored.sort(inBankOrder())));
+  // A read that was in flight while this changed the bank must not put the older list back.
+  bankRead += 1;
+  if (started === generation) app.bank = bank;
 }
 
 function result(lines, tone = '') {
@@ -1361,7 +1475,7 @@ async function addParsed(parsed, emptyMessage, notice = null) {
   }
   let merged;
   try {
-    await changeBank((bank) => (merged = mergeTopics(bank, parsed.topics)).bank);
+    await changeBank((bank) => (merged = mergeTopics(bank, parsed.topics, { importing: true })).bank);
   } catch (e) {
     result([e && e.message ? e.message : 'The topics could not be saved, so the bank is as it was. Try again, or free some space on this device.'], 'error');
     return false;
@@ -1435,8 +1549,8 @@ async function addStarter() {
   }
 }
 
-function shownTopics() {
-  return app.tagFilter ? app.bank.filter((t) => t.tags.includes(app.tagFilter)) : app.bank;
+function shownTopics(tag = app.tagFilter) {
+  return tag ? app.bank.filter((t) => t.tags.includes(tag)) : app.bank;
 }
 
 function renderTopics() {
@@ -1697,6 +1811,84 @@ function scoreDetails(r) {
 
 // Export and Delete all ------------------------------------------------------------------------------------------
 
+// Counts each reset of the room (a wipe here or in another tab), so a write or a motion that started before it can
+// tell it is stale and leave the fresh state alone.
+let generation = 0;
+
+/**
+ * Drops everything the room holds in memory, back to a fresh visit: the round, its timers and recording, the bank,
+ * the log and the settings. Writes nothing to storage; the caller knows what the storage already holds.
+ */
+function resetRoom() {
+  generation += 1;
+  byId('loading').hidden = true;
+  recordingAttempt += 1;
+  logRead += 1;
+  bankRead += 1;
+  stopTicker();
+  if (app.decisionTicker) app.decisionTicker.stop();
+  app.decisionTicker = null;
+  // The round goes before the recorder stops, so its final slice is not kept: everything is being deleted.
+  app.round = null;
+  if (app.recorder) {
+    app.recorder.rec.stop().catch(() => undefined);
+    app.recorder = null;
+  }
+  app.undo = null;
+  byId('toast').hidden = true;
+  byId('wipe-confirm').hidden = true;
+  byId('wipe-result').hidden = true;
+  closeLogPlayer();
+  loadAudio('ballot-audio', 'ballotUrl', null);
+  app.bank = [];
+  app.rounds = [];
+  app.recordingIds = new Set();
+  app.highlight = '';
+  app.settings = { ...DEFAULT_SETTINGS };
+  app.unsavedSettings = { seen: null, patch: {} };
+  applyLook();
+  byId('format-list').dataset.built = 'false';
+  byId('s-record-problem').hidden = true;
+  renderRecLine();
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
+}
+
+/** Notice ids already acted on: the channel and the storage event can carry the same one. */
+const wipeNotices = new Set();
+/** Notices that arrived while the room was still opening, replayed once it is up. */
+const pendingWipes = [];
+let opening = true;
+
+/** Another tab is deleting everything, or has: this tab's round, timers and copies go too, without writing back. */
+function otherTabWiped(id) {
+  if (typeof id !== 'string' || wipeNotices.has(id)) return;
+  if (opening) {
+    pendingWipes.push(id);
+    return;
+  }
+  const [state, token] = id.split(':');
+  if (!token || !['start', 'done', 'partial'].includes(state)) return;
+  wipeNotices.add(id);
+  // A tab opened during deletion may see only the outcome. Reset once per deletion, whichever arrives first.
+  const start = `start:${token}`;
+  if (state === 'start' || !wipeNotices.has(start)) {
+    wipeNotices.add(start);
+    resetRoom();
+    app.store.forgetTab();
+    renderRound();
+    drawLog();
+    renderTopics();
+    if (app.view === 'settings') renderSettings();
+  }
+  if (state === 'done') {
+    renderOffline('removed');
+    toast('Everything was deleted in another tab.', null, 8000);
+  } else if (state === 'partial') {
+    renderOffline('failed');
+    toast('Another tab could not delete everything. Try Delete all again.', null, 8000);
+  } else toast('Another tab is deleting everything.', null, 8000);
+}
+
 /** Hands a file to the browser's downloads; nothing leaves the device. */
 function download(name, content, type) {
   const url = URL.createObjectURL(content instanceof Blob ? content : new Blob([content], { type }));
@@ -1750,37 +1942,27 @@ async function askWipe() {
 
 async function wipe() {
   byId('wipe-confirm').hidden = true;
-  if (app.recorder) {
-    app.recorder.rec.stop().catch(() => undefined);
-    app.recorder = null;
-  }
-  await app.recSaving;
-  closeLogPlayer();
-  loadAudio('ballot-audio', 'ballotUrl', null);
+  // The other tabs are told first, then this room resets at once, before anything is awaited: a timer or a
+  // recording that ends during the deletion must not save the round back into it.
+  const token = Math.random().toString(36).slice(2);
+  app.store.notifyWipe('start', token);
+  resetRoom();
   const c = await app.store.counts();
-  stopTicker();
-  if (app.decisionTicker) app.decisionTicker.stop();
-  app.decisionTicker = null;
-  app.undo = null;
-  byId('toast').hidden = true;
+  await app.recSaving;
   // A worker still saving its files would put them back after the caches are cleared; let it finish first.
   await Promise.race([app.offlineSettled, new Promise((ok) => setTimeout(ok, 3000))]);
   const result = await app.store.wipeAll();
   const workerGone = await forget();
-  app.round = null;
-  app.bank = [];
-  app.rounds = [];
-  app.recordingIds = new Set();
-  app.highlight = '';
-  app.settings = { ...DEFAULT_SETTINGS };
-  app.unsavedSettings = { seen: null, patch: {} };
-  applyLook();
-  byId('format-list').dataset.built = 'false';
   renderOffline(workerGone ? 'removed' : app.offline);
   renderLog();
   const failed = [...result.failed, ...(workerGone ? [] : ['the offline copy'])];
+  app.store.notifyWipe(failed.length ? 'partial' : 'done', token);
   if (failed.length === 0) {
     showResult('wipe-result', `Everything Prepdraw kept in this browser is deleted: ${T.count(c.rounds, 'round')}, ${T.count(c.recordings, 'recording')}, ${T.count(c.topics, 'topic')}, your settings and the offline copy. Reload with a connection to use it offline again.`);
+  } else if (failed.includes('the browser database')) {
+    const other = failed.filter((name) => name !== 'the browser database');
+    const more = other.length ? ` Also not cleared: ${other.join(', ')}.` : '';
+    showResult('wipe-result', `Prepdraw cannot reach the browser database, so cannot tell what is there.${more} Clear this site's data to be sure.`, 'error');
   } else {
     showResult('wipe-result', `Some of it could not be deleted (${failed.join(', ')}). Close any other Prepdraw tab, reload this page and press Delete all again, or clear this site's data in your browser's settings.`, 'error');
   }
@@ -1881,6 +2063,7 @@ function bindSettings() {
   });
   byId('s-sound').addEventListener('change', () => {
     saveSettings({ sound: byId('s-sound').checked });
+    byId('loading').hidden = true;
     if (app.settings.sound) {
       sound.unlock();
       sound.tone('cue');
@@ -1896,7 +2079,11 @@ function bindSettings() {
     };
     if (!box.checked) {
       saveSettings({ record: false });
-      say('');
+      const active = app.recorder || app.round?.recording === 'starting';
+      finishRecording();
+      const note = active ? RECORDING_STOPPED : '';
+      if (active) setRecording('stopped', note);
+      say(note);
       settingsSaved();
       return;
     }
@@ -1908,13 +2095,16 @@ function bindSettings() {
     }
     // The one moment Prepdraw asks for the microphone: the speaker has just turned recording on.
     box.disabled = true;
+    const started = generation;
     try {
       await checkMicrophone();
+      if (started !== generation) return;
       saveSettings({ record: true });
       say('');
       settingsSaved();
       askToKeep();
     } catch (e) {
+      if (started !== generation) return;
       box.checked = false;
       saveSettings({ record: false });
       say(micProblem(e));
@@ -1994,6 +2184,7 @@ function redeal() {
 /** After the tab was hidden or the laptop slept: re-anchor the clock and redraw at once. */
 function wake() {
   clock.resync();
+  if (app.view === 'topics' && !document.hidden) refreshTopics();
   const r = app.round;
   if (!r) return;
   if (app.ticker && r.phase === 'prep' && app.ticker.kind === 'prep') app.ticker.update(r.prep);
@@ -2058,9 +2249,11 @@ function wire() {
     app.tagFilter = byId('t-filter').value;
     renderTopics();
   });
-  byId('t-download').addEventListener('click', () => {
-    const shown = shownTopics();
-    if (!shown.length) return;
+  byId('t-download').addEventListener('click', async () => {
+    const tag = app.tagFilter;
+    if (!(await refreshTopics())) return;
+    const shown = shownTopics(tag);
+    if (!shown.length) return result([tag ? `Tagged ${tag}, 0` : 'No topics yet.']);
     download('prepdraw-topics.txt', shown.map((t) => t.text).join('\n') + '\n', 'text/plain;charset=utf-8');
   });
   byId('toast-undo').addEventListener('click', async (event) => {
@@ -2113,6 +2306,17 @@ function wire() {
 }
 
 async function boot() {
+  window.addEventListener('storage', (e) => {
+    if (e.key === `${PREFIX}wipe` && e.newValue) {
+      let notice;
+      try {
+        notice = JSON.parse(e.newValue);
+      } catch {
+        notice = e.newValue;
+      }
+      otherTabWiped(notice);
+    }
+  });
   let storage = null;
   let session = null;
   let idb = null;
@@ -2149,10 +2353,11 @@ async function boot() {
   } catch {
     broadcast = null;
   }
-  app.store = await openStore({ storage, session, indexedDB: idb, caches: cacheStorage, storageManager, broadcast });
+  app.store = await openStore({ storage, session, indexedDB: idb, caches: cacheStorage, storageManager, broadcast, onWipe: otherTabWiped });
   app.settings = normalizeSettings(app.store.settings.get(DEFAULT_SETTINGS));
   applyLook();
   if (app.store.status.temporary) warn(MESSAGES.unavailable);
+  else if (app.store.status.settings === 'memory') warn('This browser cannot save settings or the round in progress. Keep this page open until you save the round.');
   else if (app.store.status.mergeProblem) warn(app.store.status.mergeProblem);
   try {
     app.bank = await app.store.topics.list();
@@ -2161,21 +2366,34 @@ async function boot() {
   } catch (e) {
     warn(e && e.message ? e.message : MESSAGES.unavailable);
   }
-  app.round = R.restoreRound(app.store.current.get(finished), formats.ballot.categories);
+  // A delete-all that started while this tab opened leaves nothing to go back to, and restoring would save it again.
+  if (!pendingWipes.length) app.round = R.restoreRound(app.store.current.get(finished), formats.ballot.categories);
   // A recording cannot carry on across a reload; what it kept up to then stays with the round.
   if (app.round && (app.round.recording === 'on' || app.round.recording === 'starting')) app.round = { ...app.round, recording: 'interrupted' };
   await sweepRecordings();
   byId('notice').textContent = formats.notice;
   wire();
+  opening = false;
+  for (const id of pendingWipes) otherTabWiped(id);
   route();
+  // On another screen the clocks and announcements still run. Tones wait for a gesture below.
+  if (app.view !== 'round') {
+    if (phase() === 'prep') renderPrep();
+    if (phase() === 'speech') renderSpeech();
+    if (phase() === 'draw') startDecisionTicker();
+  }
   // Only reads whether the browser has agreed to keep the data; the request waits for a save (D41).
   app.store.keep.state().then(renderKeep);
   document.documentElement.dataset.ready = 'true';
-  byId('loading').hidden = true;
+  waitForSound();
   if (app.round && loggedCopies(app.round).length) toast('This round is already in the Log, but this copy is different. Saving it keeps both.', null, 8000);
+  if (pendingWipes.length) return;
   renderOffline('checking');
   app.offlineSettled = keepOffline();
-  renderOffline(await app.offlineSettled);
+  // A wipe while the worker answers has already said the copy is removed; a late answer must not overwrite that.
+  const started = generation;
+  const offline = await app.offlineSettled;
+  if (started === generation) renderOffline(offline);
 }
 
 /** The Offline line in Settings, and data-offline on the page for the tests. */
