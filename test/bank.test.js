@@ -287,3 +287,12 @@ test('a bad draw request is refused', () => {
   assert.throws(() => drawTopics([], 0), BankError);
   assert.throws(() => drawTopics(parseTopics('A?\nB?').topics, 1, { random: () => 1 }), BankError);
 });
+
+test('long list numbers are markers but numbers in the question stay', () => {
+  const { topics, dropped } = parseTopics([
+    '999. Same question?', '1000. Same question?', '(123456789) Same question?', 'Q10000: Same question?',
+    '2024 was a turning point?', '1000 days of war: what changed?',
+  ].join('\n'));
+  assert.deepEqual(topics.map((t) => t.text), ['Same question?', '2024 was a turning point?', '1000 days of war: what changed?']);
+  assert.equal(dropped.duplicate, 3);
+});
