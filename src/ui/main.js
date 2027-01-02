@@ -2253,7 +2253,7 @@ function wire() {
     const tag = app.tagFilter;
     if (!(await refreshTopics())) return;
     const shown = shownTopics(tag);
-    if (!shown.length) return result([tag ? `Tagged ${tag}, 0` : 'No topics yet.']);
+    if (!shown.length) return result([tag ? `No topics are tagged ${tag} now, so nothing was downloaded.` : 'There are no topics yet, so nothing was downloaded.']);
     download('prepdraw-topics.txt', shown.map((t) => t.text).join('\n') + '\n', 'text/plain;charset=utf-8');
   });
   byId('toast-undo').addEventListener('click', async (event) => {

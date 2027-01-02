@@ -278,8 +278,10 @@ export function mergeTopics(bank, incoming, { importing = false } = {}) {
   const byKey = new Map();
   const out = bank.map((t) => ({ ...t, tags: [...t.tags] }));
   const used = new Set();
+  // Saved cards can share a key under today's list markers ("1066. What changed?" and "1215. What changed?").
   for (const t of out) {
-    byKey.set(keyFor(t.text), t);
+    const key = keyFor(t.text);
+    byKey.set(key, [...(byKey.get(key) || []), t]);
     used.add(t.id);
   }
   let added = 0;
@@ -290,7 +292,7 @@ export function mergeTopics(bank, incoming, { importing = false } = {}) {
     const existing = byKey.get(key);
     if (existing) {
       duplicate += 1;
-      for (const tag of t.tags) if (!existing.tags.includes(tag)) existing.tags.push(tag);
+      for (const saved of existing) for (const tag of t.tags) if (!saved.tags.includes(tag)) saved.tags.push(tag);
       continue;
     }
     if (out.length >= LIMITS.bankTopics) {
@@ -299,7 +301,7 @@ export function mergeTopics(bank, incoming, { importing = false } = {}) {
     }
     const copy = { ...t, id: freeId(t.id, used), tags: [...t.tags] };
     out.push(copy);
-    byKey.set(key, copy);
+    byKey.set(key, [copy]);
     used.add(copy.id);
     added += 1;
   }
