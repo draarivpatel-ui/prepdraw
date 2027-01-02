@@ -39,8 +39,9 @@ const REFLOW_CHECK = `(() => {
 test('phone headers keep four separate 44 px links beside the wordmark', { skip }, async () => {
   const { chrome, page } = await openRoom({ width: 320, height: 640 });
   try {
-    for (const width of [320, 390]) {
-      await page.send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: true });
+    for (const [width, height] of [[320, 844], [390, 844], [844, 390]]) {
+      await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
+      await page.send('Emulation.setTouchEmulationEnabled', { enabled: true });
       const links = await page.evaluate(`[...document.querySelectorAll('.bar a')].map(a => {
         const { top, left, right, width, height } = a.getBoundingClientRect();
         return { name: a.textContent, top, left, right, width, height };

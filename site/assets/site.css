@@ -1856,6 +1856,22 @@ input[type="number"] {
   }
 }
 
+@media (max-width: 40rem), (pointer: coarse) {
+  .bar:not(.bar-edge) {
+    align-items: center;
+    padding-block: var(--space-xs);
+  }
+
+  /* A finger stays the same size when the text grows, so these are px. */
+  .bar:not(.bar-edge) a {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 @media (max-width: 40rem) {
   main {
     padding: var(--space-lg) var(--space-md) var(--space-xl);
@@ -1866,17 +1882,7 @@ input[type="number"] {
   }
 
   .bar:not(.bar-edge) {
-    align-items: center;
     gap: var(--space-xs);
-    padding-block: var(--space-xs);
-  }
-
-  .bar:not(.bar-edge) a {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 2.75rem;
-    min-height: 2.75rem;
   }
 
   .bar nav ul {
