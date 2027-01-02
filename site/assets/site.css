@@ -1865,8 +1865,22 @@ input[type="number"] {
     padding: var(--space-sm) var(--space-md);
   }
 
+  .bar:not(.bar-edge) {
+    align-items: center;
+    gap: var(--space-xs);
+    padding-block: var(--space-xs);
+  }
+
+  .bar:not(.bar-edge) a {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+
   .bar nav ul {
-    gap: var(--space-2xs) var(--space-md);
+    gap: var(--space-2xs) var(--space-xs);
   }
 
   .foot {
@@ -1956,6 +1970,25 @@ input[type="number"] {
 
   .custom-numbers input[type="number"] {
     max-width: none;
+  }
+}
+
+@media (max-width: 23rem) {
+  .bar:not(.bar-edge) {
+    padding-inline: var(--space-xs);
+  }
+
+  .bar:not(.bar-edge) .wordmark {
+    font-size: var(--text-lg);
+  }
+
+  .bar nav ul {
+    column-gap: var(--space-2xs);
+    font-size: var(--text-sm);
+  }
+
+  .bar nav a:focus-visible {
+    outline-offset: 0;
   }
 }
 
