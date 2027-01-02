@@ -333,6 +333,29 @@ test('topics move out of the fallback by what they say, not by their id, and one
   assert.deepEqual((await (await openStore({ storage, indexedDB: null })).topics.list()).map((t) => t.text), ['Waits?']);
 });
 
+test('moving older numbered topics out of fallback keeps both cards and their own tags', async () => {
+  const storage = fakeLocalStorage();
+  const indexedDB = fakeIndexedDB();
+  const fallback = await openStore({ storage, indexedDB: null });
+  const pair = [
+    { id: 'a', text: '1066. What changed?', tags: ['early'] },
+    { id: 'b', text: '1215. What changed?', tags: ['late'] },
+  ];
+  await fallback.topics.replace(pair);
+  (await openStore({ storage, indexedDB })).close();
+  const next = await openStore({ storage, indexedDB });
+  assert.deepEqual(await next.topics.list(), pair);
+  assert.deepEqual(await fallback.topics.list(), []);
+
+  // If the second card cannot fit, even identical tags on the first are not proof it arrived.
+  const rest = Array.from({ length: LIMITS.bankTopics - 1 }, (_, i) => ({ id: `x${i}`, text: `Full ${i}?`, tags: [] }));
+  await next.topics.replace([pair[0], ...rest]);
+  const waiting = { ...pair[1], tags: ['early'] };
+  await fallback.topics.replace([waiting]);
+  (await openStore({ storage, indexedDB })).close();
+  assert.deepEqual(await fallback.topics.list(), [waiting]);
+});
+
 test('a topic added to the fallback while the move is running is not cleared with the rest', async () => {
   const storage = fakeLocalStorage();
   const closed = await openStore({ storage, indexedDB: null });

@@ -229,7 +229,8 @@ test('two different topics never share an id in the bank, and topics saved befor
 
 test('removeTopic takes one topic out by what it says', () => {
   const { topics } = parseTopics('One?\nTwo?');
-  assert.deepEqual(removeTopic(topics, 'one'), { bank: [topics[1]], removed: topics[0] });
+  assert.deepEqual(removeTopic(topics, 'One?'), { bank: [topics[1]], removed: topics[0] });
+  assert.deepEqual(removeTopic(topics, 'one'), { bank: topics, removed: null });
   assert.deepEqual(removeTopic(topics, 'Three?'), { bank: topics, removed: null });
 });
 
@@ -306,6 +307,7 @@ test('Remove and Undo keep both stored cards when a long marker now gives them t
     const { bank, removed } = removeTopic(pair, card.text);
     assert.deepEqual(removed, card);
     assert.deepEqual(bank, [pair[1 - index]]);
+    assert.deepEqual(removeTopic(bank, card.text), { bank, removed: null }, 'a stale second click leaves the other card alone');
     assert.deepEqual(restoreTopic(bank, removed, index), pair);
     assert.deepEqual(restoreTopic(pair, removed, index), pair);
   }

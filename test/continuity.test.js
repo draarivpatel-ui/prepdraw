@@ -179,6 +179,63 @@ test('Topics and its download follow additions and removals in another tab', { s
   }
 });
 
+test('Download shown topics never widens a vanished tag to all topics', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  try {
+    await addTopics(page, ['Stay out of this list?'], 1);
+    await page.evaluate(`document.getElementById('t-tags').value = 'chosen'`);
+    await addTopics(page, ['Selected?'], 2);
+    const tab = await openSecondTab(chrome);
+    await visit(tab, 'topics');
+    await tab.evaluate(`const filter = document.getElementById('t-filter');
+      filter.value = 'chosen'; filter.dispatchEvent(new Event('change'));
+      window.downloads = []; HTMLAnchorElement.prototype.click = function () { downloads.push(this.download); }`);
+    await click(page, '#t-list button[aria-label="Remove topic: Selected?"]');
+    await wait(page, `document.querySelectorAll('#t-list li').length === 1`);
+    assert.deepEqual(await listed(tab), ['Selected?']);
+    await click(tab, '#t-download');
+    await wait(tab, `document.getElementById('t-list').textContent.includes('Stay out')`);
+    assert.deepEqual(await tab.evaluate('window.downloads'), []);
+    assert.match(await text(tab, 't-result'), /Tagged chosen, 0/);
+    assert.deepEqual(await pageErrors(tab), []);
+  } finally {
+    await chrome.close();
+  }
+});
+
+test('Undo replacing a new speech with earlier prep closes the microphone and retires the new recording', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom({ init: fakeMicScript() });
+  try {
+    await visit(page, 'settings');
+    await click(page, '#s-record');
+    await wait(page, `JSON.parse(localStorage.getItem('prepdraw:v1:settings') || '{}').record`);
+    await visit(page, 'round');
+    await prep(page);
+    await page.evaluate(`const answer = document.getElementById('o-answer'); answer.value = 'Original'; answer.dispatchEvent(new Event('input'))`);
+    await click(page, '#prep-abandon');
+    await toSpeech(page);
+    await click(page, '#speech-start');
+    await wait(page, `document.getElementById('speech-rec').dataset.state === 'recording'`);
+    assert.equal(await page.evaluate('window.__mic.open'), 1);
+    const id = await page.evaluate(`JSON.parse(localStorage.getItem('prepdraw:v1:current')).id`);
+    await click(page, '#toast-undo');
+    await wait(page, `!document.getElementById('screen-prep').hidden`);
+    assert.equal(await page.evaluate(`document.getElementById('o-answer').value`), 'Original');
+    assert.equal(await page.evaluate('window.__mic.open'), 0);
+    await page.evaluate(`window.saved = []; const check = async () => {
+      window.saved = await ${RECORDINGS};
+      if (!window.saved.length) setTimeout(check, 40);
+    }; check()`);
+    await wait(page, 'window.saved.length > 0');
+    assert.deepEqual(await page.evaluate('window.saved'), [`rec-${id}`]);
+    await reload(page);
+    assert.deepEqual(await page.evaluate(RECORDINGS), [], 'the abandoned speech does not belong to the restored prep');
+    assert.deepEqual(await pageErrors(page), []);
+  } finally {
+    await chrome.close();
+  }
+});
+
 test('Undo after abandoning a recorded speech explains why the microphone is off', { skip, timeout: 60000 }, async () => {
   const { chrome, page } = await openRoom({ init: fakeMicScript() });
   try {
@@ -213,6 +270,26 @@ test('exactly 7:30 is still within grace on screen, on the ballot and in the log
       return [round.speechMs, round.overLimit];
     })()`);
     assert.deepEqual(record, [450000, false]);
+    assert.deepEqual(await pageErrors(page), []);
+  } finally {
+    await chrome.close();
+  }
+});
+
+test('a missing main script can start with the older cached offline module', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  try {
+    await wait(page, `document.documentElement.dataset.offline === 'ready'`, 20000);
+    assert.equal(await page.evaluate(`(async () => {
+      const cache = await caches.open((await caches.keys())[0]);
+      const url = new URL('../js/ui/offline.js', location.href);
+      const old = 'export const OFFLINE_TEXT = {}, keepOffline = async () => "ready", forget = async () => true;';
+      await cache.put(url, new Response(old, { headers: { 'Content-Type': 'text/javascript' } }));
+      return cache.delete(new URL('../js/ui/main.js', location.href));
+    })()`), true);
+    await reload(page);
+    await visit(page, 'settings');
+    assert.equal(await page.evaluate('document.documentElement.dataset.ready'), 'true');
     assert.deepEqual(await pageErrors(page), []);
   } finally {
     await chrome.close();
