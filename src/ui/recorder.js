@@ -92,12 +92,19 @@ export function extensionFor(mime) {
  */
 export async function startRecording({ onData, onFail, sliceMs = 2000, waitMs = 10000 }) {
   const stream = await openMicrophone(waitMs);
+  // Release the tracks now even if the recorder's final data and stop events arrive later.
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    for (const t of stream.getTracks()) t.stop();
+  };
   const type = pickType();
   let rec;
   try {
     rec = type ? new MediaRecorder(stream, { mimeType: type }) : new MediaRecorder(stream);
   } catch (e) {
-    for (const t of stream.getTracks()) t.stop();
+    release();
     throw e;
   }
   /** @type {Blob[]} */
@@ -115,7 +122,7 @@ export async function startRecording({ onData, onFail, sliceMs = 2000, waitMs = 
     }
   };
   rec.onstop = () => {
-    for (const t of stream.getTracks()) t.stop();
+    release();
     /** @type {any} */ (finished)(whole());
   };
   rec.onerror = (ev) => {
@@ -124,13 +131,15 @@ export async function startRecording({ onData, onFail, sliceMs = 2000, waitMs = 
       if (rec.state !== 'inactive') rec.stop();
     } catch {
       // already stopped
+    } finally {
+      release();
     }
   };
   try {
     rec.start(sliceMs);
   } catch (e) {
     // A recorder that never started will not fire onstop to release the microphone.
-    for (const t of stream.getTracks()) t.stop();
+    release();
     throw e;
   }
   return {
@@ -139,7 +148,11 @@ export async function startRecording({ onData, onFail, sliceMs = 2000, waitMs = 
     },
     /** @returns {Promise<Blob>} */
     stop() {
-      if (rec.state !== 'inactive') rec.stop();
+      try {
+        if (rec.state !== 'inactive') rec.stop();
+      } finally {
+        release();
+      }
       return ended;
     },
   };

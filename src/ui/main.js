@@ -218,6 +218,7 @@ function route() {
   if (app.view === 'topics') renderTopics();
   if (app.view === 'log') renderLog();
   if (app.view === 'settings') renderSettings();
+  renderRecLine();
 }
 
 function focusTitle(id) {
@@ -853,6 +854,7 @@ function stopSpeaking() {
   finishRecording();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
   renderRound();
+  renderRecLine();
   focusTitle('ballot-title');
 }
 
@@ -864,6 +866,10 @@ function toggleFullscreen() {
 // Recording -------------------------------------------------------------------------------------------------------
 
 const recordingKey = (roundId) => `rec-${roundId}`;
+
+// Counts each try at recording and each stop of one, so a late answer from the browser (a permission prompt left
+// open, a microphone that answers after the speech ended) is told apart from the recording the round is on now.
+let recordingAttempt = 0;
 
 /** Why recording cannot run in this browser, or null. */
 function recordingBlocked() {
@@ -877,11 +883,15 @@ function setRecording(state, note = '') {
   renderRecLine();
 }
 
-/** The line on the Speak screen that says whether this speech is being recorded. */
+/** The line on the Speak screen that says whether this speech is being recorded. While the microphone is open it
+ *  follows the student onto the other screens, beside the storage warning, so it is never a hidden open microphone. */
 function renderRecLine() {
   const line = byId('speech-rec');
   const r = app.round;
-  if (!r || r.phase !== 'speech' || !app.settings.record) {
+  const live = !!app.recorder || (r && r.recording === 'starting');
+  const anchor = live && app.view !== 'round' ? byId('storage-warning') : byId('speech-stage');
+  if (line.previousElementSibling !== anchor) anchor.after(line);
+  if (!r || r.phase !== 'speech' || (!app.settings.record && !live && r.recording !== 'stopped')) {
     line.hidden = true;
     return;
   }
@@ -889,21 +899,24 @@ function renderRecLine() {
   const blocked = recordingBlocked();
   let text;
   let state = 'idle';
-  if (blocked) {
+  if (r.recording === 'on' && app.recorder && app.recorder.roundId === r.id) {
+    text = 'Recording. The audio stays on this device.';
+    state = 'recording';
+  } else if (r.recording === 'starting') text = 'Starting the recording.';
+  else if (r.recording === 'stopped') {
+    text = r.recordingNote || 'Recording stopped. The microphone is off.';
+    state = 'problem';
+  } else if (blocked) {
     text = `Recording is on in Settings, but ${blocked.charAt(0).toLowerCase()}${blocked.slice(1)}`;
     state = 'problem';
   } else if (r.speech.status === 'idle') text = 'Recording starts when you press Start speaking. The audio stays on this device.';
-  else if (r.recording === 'on' && app.recorder && app.recorder.roundId === r.id) {
-    text = 'Recording. The audio stays on this device.';
-    state = 'recording';
-  } else if (r.recording === 'on' || r.recording === 'interrupted') {
+  else if (r.recording === 'on' || r.recording === 'interrupted') {
     text = 'The recording stopped when the page reloaded. What was recorded before that is kept with this round.';
     state = 'problem';
   } else if (r.recording === 'failed' || r.recording === 'full') {
     text = r.recordingNote || 'This speech is not being recorded.';
     state = 'problem';
-  } else if (r.recording === 'starting') text = 'Starting the recording.';
-  else text = 'This speech is not being recorded.';
+  } else text = 'This speech is not being recorded.';
   line.textContent = text;
   line.dataset.state = state;
 }
@@ -911,9 +924,10 @@ function renderRecLine() {
 async function beginRecording() {
   const r = app.round;
   if (!app.settings.record || recordingBlocked() || !r || r.phase !== 'speech' || typeof r.id !== 'string') return;
+  const attempt = ++recordingAttempt;
   let roundId = r.id;
   const startedAt = now();
-  const mine = () => !!app.round && app.round.id === roundId && app.round.phase === 'speech' && app.round.speech.status === 'running';
+  const mine = () => attempt === recordingAttempt && app.settings.record && !!app.round && app.round.id === roundId && app.round.phase === 'speech' && app.round.speech.status === 'running';
   setRecording('starting');
   // A recording is kept under its round's id. When another tab has this round too, or has saved it, this speech gets an
   // id of its own, so neither recording replaces the other.
@@ -923,6 +937,8 @@ async function beginRecording() {
     app.round = { ...app.round, id: roundId };
     saveRound();
   }
+  // The microphone is asked for only while the speech this recording belongs to is still running.
+  if (!mine()) return;
   const id = recordingKey(roundId);
   /** @type {{blob: Blob, partial: boolean} | null} */
   let latest = null;
@@ -967,14 +983,14 @@ async function beginRecording() {
   try {
     rec = await startRecording({
       onData: (blob) => {
-        keep(blob, true);
+        if (mine()) keep(blob, true);
       },
       onFail: (e) => {
-        if (app.round && app.round.id === roundId) setRecording('failed', micProblem(e));
+        if (mine()) setRecording('failed', micProblem(e));
       },
     });
   } catch (e) {
-    if (app.round && app.round.id === roundId) setRecording('failed', micProblem(e));
+    if (mine()) setRecording('failed', micProblem(e));
     return;
   }
   if (!mine()) {
@@ -995,6 +1011,7 @@ async function beginRecording() {
 
 /** Stops a recording in progress and keeps it; the ballot waits on app.recSaving before it shows or saves. */
 function finishRecording() {
+  recordingAttempt += 1;
   const rec = app.recorder;
   if (!rec) return;
   app.recorder = null;
@@ -1312,6 +1329,7 @@ function abandon(what) {
   saveRound();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
   renderRound();
+  renderRecLine();
   focusTitle('setup-title');
   toast(what === 'discard' ? 'Round discarded.' : 'Round abandoned.', async () => {
     // A deal or a choice may still be animating; let it finish before the round under it is swapped.
@@ -1896,7 +1914,11 @@ function bindSettings() {
     };
     if (!box.checked) {
       saveSettings({ record: false });
-      say('');
+      const active = app.recorder || app.round?.recording === 'starting';
+      finishRecording();
+      const note = active ? 'Recording stopped. The microphone is off.' : '';
+      if (active) setRecording('stopped', note);
+      say(note);
       settingsSaved();
       return;
     }
