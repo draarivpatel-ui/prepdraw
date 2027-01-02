@@ -32,17 +32,25 @@ const INVISIBLE = /[\u200B-\u200D\u2060\uFEFF\u00AD]/g;
 // Control characters except tab (turned into a space below).
 const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g;
 // One or more list markers at the start of a line: "1.", "1)", "(1)", "-", "*", a bullet, or "Q1:".
-const MARKER = /^(?:(?:\(?\d{1,3}[.)]|[-*\u2022\u25E6\u2023\u2043\u2219]|q\d{1,3}[:.)])\s+)+/i;
+// Leave years from 1500 to 2099 in the question, even before a period or closing parenthesis.
+const MARKER = /^(?:(?:\(?(?!(?:1[5-9]|20)\d{2}[.)])\d+[.)]|[-*\u2022\u25E6\u2023\u2043\u2219]|q\d+[:.)])\s+)+/i;
+// Keep the 0.1.4 comparison for saved cards, including the check before clearing fallback storage.
+const SAVED_MARKER = /^(?:(?:\(?\d{1,3}[.)]|[-*\u2022\u25E6\u2023\u2043\u2219]|q\d{1,3}[:.)])\s+)+/i;
 
 /**
  * Cleans one line into topic text: invisible characters out, spaces collapsed, leading list markers removed.
  * @param {string} line
  */
 export function normalizeTopic(line) {
+  return cleanTopic(line, MARKER);
+}
+
+/** @param {string} line @param {RegExp} markers */
+function cleanTopic(line, markers) {
   if (typeof line !== 'string') throw new BankError('bad-input', 'A topic must be text.');
   let s = line.normalize('NFC').replace(INVISIBLE, '').replace(/\t/g, ' ').replace(CONTROL, '');
   s = s.replace(/\s+/g, ' ').trim();
-  s = s.replace(MARKER, '').trim();
+  s = s.replace(markers, '').trim();
   return s;
 }
 
@@ -52,7 +60,12 @@ export function normalizeTopic(line) {
  * @param {string} text
  */
 export function topicKey(text) {
-  return normalizeTopic(text)
+  return textKey(cleanTopic(text, SAVED_MARKER));
+}
+
+/** @param {string} text */
+function textKey(text) {
+  return text
     .toLowerCase()
     .replace(/[\u2018\u2019\u201B]/g, "'")
     .replace(/[\u201C\u201D\u201F]/g, '"')
@@ -258,20 +271,22 @@ function freeId(id, used) {
  * whose id belongs to a different topic gets an id of its own: the database keeps one topic for each id.
  * @param {Topic[]} bank
  * @param {Topic[]} incoming
+ * @param {{importing?: boolean}} [options] Only a new paste or file uses today's list markers.
  */
-export function mergeTopics(bank, incoming) {
+export function mergeTopics(bank, incoming, { importing = false } = {}) {
+  const keyFor = importing ? (text) => textKey(normalizeTopic(text)) : topicKey;
   const byKey = new Map();
   const out = bank.map((t) => ({ ...t, tags: [...t.tags] }));
   const used = new Set();
   for (const t of out) {
-    byKey.set(topicKey(t.text), t);
+    byKey.set(keyFor(t.text), t);
     used.add(t.id);
   }
   let added = 0;
   let duplicate = 0;
   let overLimit = 0;
   for (const t of incoming) {
-    const key = topicKey(t.text);
+    const key = keyFor(t.text);
     const existing = byKey.get(key);
     if (existing) {
       duplicate += 1;
@@ -299,8 +314,7 @@ export function mergeTopics(bank, incoming) {
  * @returns {{bank: Topic[], removed: Topic | null}}
  */
 export function removeTopic(bank, text) {
-  const key = topicKey(text);
-  const removed = bank.find((t) => topicKey(t.text) === key) || null;
+  const removed = bank.find((t) => t.text === text) || null;
   return { bank: bank.filter((t) => t !== removed), removed };
 }
 
@@ -312,6 +326,7 @@ export function removeTopic(bank, text) {
  * @param {number} index where it was
  */
 export function restoreTopic(bank, topic, index) {
+  // A stored pair like "1000. Why?" and "Why?" must survive Undo, even though a new paste would merge them.
   const merged = mergeTopics(bank, [topic]);
   if (merged.overLimit) throw new BankError('full', `Your topic bank is full at ${LIMITS.bankTopics} topics, so that topic could not be put back. Remove one and add it again.`);
   if (merged.added) merged.bank.splice(index, 0, .../** @type {Topic[]} */ ([merged.bank.pop()]));

@@ -513,7 +513,7 @@ export function keeper(manager) {
  * @param {ReturnType<typeof kvStore>} kv
  * @param {ReturnType<typeof kvStore>} tab session storage
  */
-function roundInProgress(kv, tab, channel = null) {
+function roundInProgress(kv, tab, channel = null, onWipe = () => {}) {
   const heldByOthers = new Set();
   const tabId = Math.random().toString(36).slice(2, 10);
   const read = (slot) => {
@@ -558,7 +558,7 @@ function roundInProgress(kv, tab, channel = null) {
       if (own && own.round) send({ type: 'held', slot: own.slot });
     } else if (msg.type === 'held' && typeof msg.slot === 'string') {
       heldByOthers.add(msg.slot);
-    }
+    } else if (msg.type === 'wipe') onWipe(msg.id);
   };
   if (channel) channel.addEventListener('message', onMessage);
   const note = (slot, round) => {
@@ -605,6 +605,7 @@ function roundInProgress(kv, tab, channel = null) {
     probe,
     stop,
     forgetNote,
+    notify: (id) => send({ type: 'wipe', id }),
     api: {
       /**
        * The round to go on with: this tab's own, or else the newest one saved, which moves to this tab.
@@ -686,11 +687,12 @@ function roundInProgress(kv, tab, channel = null) {
  * @param {CacheStorage | null} [options.caches]  for "Delete all" (the service worker's caches)
  * @param {any} [options.storageManager]          navigator.storage, for asking the browser to keep the data (D41)
  * @param {any} [options.broadcast]               BroadcastChannel constructor, so two tabs do not share one full slot
+ * @param {(id: string) => void} [options.onWipe]  called when another tab deletes everything (the id dedups the notice)
  * @param {number} [options.broadcastWaitMs]      how long to wait for open tabs to claim saved rounds
  * @param {string} [options.dbName]
  * @param {number} [options.timeoutMs]
  */
-export async function openStore({ storage = null, session = null, indexedDB = null, caches = null, storageManager = null, broadcast = null, broadcastWaitMs = 40, dbName = DB_NAME, timeoutMs } = {}) {
+export async function openStore({ storage = null, session = null, indexedDB = null, caches = null, storageManager = null, broadcast = null, onWipe = () => {}, broadcastWaitMs = 40, dbName = DB_NAME, timeoutMs } = {}) {
   const kv = kvStore(storage);
   const tab = kvStore(session);
   let channel = null;
@@ -701,7 +703,7 @@ export async function openStore({ storage = null, session = null, indexedDB = nu
       channel = null;
     }
   }
-  const current = roundInProgress(kv, tab, channel);
+  const current = roundInProgress(kv, tab, channel, onWipe);
   // The tabs answer while the database opens, so the wait costs the start little.
   const answered = current.probe(broadcastWaitMs);
   /** @type {IDBDatabase | null} */
@@ -959,14 +961,36 @@ export async function openStore({ storage = null, session = null, indexedDB = nu
       return { rounds: await n(rounds), topics: await n(topics), recordings: await n(recordings) };
     },
 
+    /** Notify open tabs by channel and, where that is missing, a short-lived storage key. */
+    notifyWipe(state, token) {
+      const id = state + ':' + token;
+      current.notify(id);
+      try {
+        kv.set('wipe', id);
+        kv.remove('wipe');
+      } catch {
+        // Full or refused storage: the broadcast already carries the notice.
+      }
+    },
+
+    /** Forgets this tab's own small keys: the note naming its round in progress, and its session storage. */
+    forgetTab() {
+      try {
+        current.forgetNote();
+        tab.clearAll();
+      } catch {
+        // Session storage can refuse; the wipe itself does not depend on this.
+      }
+    },
+
     /**
      * "Delete all": the log, the bank, the recordings, settings, the round in progress and the app's caches.
      * Returns what it could not clear, so the screen can say so instead of claiming success.
      */
     async wipeAll() {
       const failed = [];
-      // Clearing fallback storage cannot clear rounds or recordings from an earlier database session.
-      if (dbProblem) failed.push('the browser database');
+      // Clearing fallback storage cannot clear rounds or recordings kept in a database this visit cannot open.
+      if (!db) failed.push('the browser database');
       for (const [name, t] of Object.entries(tables)) {
         if (!t) continue;
         try {
@@ -982,6 +1006,8 @@ export async function openStore({ storage = null, session = null, indexedDB = nu
       } catch {
         failed.push('settings');
       }
+      // Clearing the memory fallback cannot remove a previous visit's local data.
+      if (!kv.persistent) failed.push('settings and the round in progress');
       if (caches) {
         try {
           for (const key of await caches.keys()) if (key.startsWith(CACHE_PREFIX)) await caches.delete(key);

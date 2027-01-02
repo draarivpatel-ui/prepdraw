@@ -330,7 +330,7 @@ export function speechStanding(preset, elapsedMs) {
   const limit = preset.speechMaxSeconds * 1000;
   if (elapsedMs < limit) return 'within';
   if (preset.overtimeMode === 'grace' && preset.graceSeconds) {
-    return elapsedMs < limit + preset.graceSeconds * 1000 ? 'grace' : 'over';
+    return elapsedMs <= limit + preset.graceSeconds * 1000 ? 'grace' : 'over';
   }
   return 'sentence';
 }

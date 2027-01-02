@@ -229,7 +229,8 @@ test('two different topics never share an id in the bank, and topics saved befor
 
 test('removeTopic takes one topic out by what it says', () => {
   const { topics } = parseTopics('One?\nTwo?');
-  assert.deepEqual(removeTopic(topics, 'one'), { bank: [topics[1]], removed: topics[0] });
+  assert.deepEqual(removeTopic(topics, 'One?'), { bank: [topics[1]], removed: topics[0] });
+  assert.deepEqual(removeTopic(topics, 'one'), { bank: topics, removed: null });
   assert.deepEqual(removeTopic(topics, 'Three?'), { bank: topics, removed: null });
 });
 
@@ -286,4 +287,39 @@ test('every topic can come up: a seeded draw is spread across the bank', () => {
 test('a bad draw request is refused', () => {
   assert.throws(() => drawTopics([], 0), BankError);
   assert.throws(() => drawTopics(parseTopics('A?\nB?').topics, 1, { random: () => 1 }), BankError);
+});
+
+test('long list numbers are markers but numbers in the question stay', () => {
+  const { topics, dropped } = parseTopics([
+    '999. Same question?', '1000. Same question?', '(123456789) Same question?', 'Q10000: Same question?',
+    '2024 was a turning point?', '1000 days of war: what changed?',
+  ].join('\n'));
+  assert.deepEqual(topics.map((t) => t.text), ['Same question?', '2024 was a turning point?', '1000 days of war: what changed?']);
+  assert.equal(dropped.duplicate, 3);
+});
+
+test('Remove and Undo keep both stored cards when a long marker now gives them the same key', () => {
+  const pair = [
+    { id: 'first', text: 'Same issue?', tags: ['first'] },
+    { id: 'second', text: '1000. Same issue?', tags: ['second'] },
+  ];
+  for (const [index, card] of pair.entries()) {
+    const { bank, removed } = removeTopic(pair, card.text);
+    assert.deepEqual(removed, card);
+    assert.deepEqual(bank, [pair[1 - index]]);
+    assert.deepEqual(removeTopic(bank, card.text), { bank, removed: null }, 'a stale second click leaves the other card alone');
+    assert.deepEqual(restoreTopic(bank, removed, index), pair);
+    assert.deepEqual(restoreTopic(pair, removed, index), pair);
+  }
+});
+
+test('years at the start of questions survive periods and closing parentheses', () => {
+  for (const year of [1500, 1776, 1865, 1900, 2024, 2099]) {
+    for (const mark of ['.', ')']) {
+      const question = `${year}${mark} What changed?`;
+      assert.equal(normalizeTopic(question), question);
+      assert.equal(normalizeTopic(`12345. ${question}`), question);
+    }
+  }
+  for (const n of [1499, 2100, 19000]) assert.equal(normalizeTopic(`${n}. What changed?`), 'What changed?');
 });

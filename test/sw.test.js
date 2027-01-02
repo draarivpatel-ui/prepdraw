@@ -8,11 +8,61 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import vm from 'node:vm';
 import { REPO_ROOT } from './helpers/formats.js';
-import { forget } from '../src/ui/offline.js';
+import { checkOffline, forget, keepOffline } from '../src/ui/offline.js';
 
 const SOURCE = await readFile(join(REPO_ROOT, 'site', 'sw.js'), 'utf8');
 const ORIGIN = 'https://example.org';
 const SW_URL = `${ORIGIN}/prepdraw/sw.js`;
+
+test('an update replaces a worker that cannot answer the offline check', async (t) => {
+  const scope = new URL('./', SW_URL).href;
+  const asked = [];
+  const reg = {
+    scope,
+    active: { postMessage() { asked.push('old'); } },
+    async update() {
+      const next = new EventTarget();
+      next.state = 'installing';
+      reg.installing = next;
+      next.postMessage = (msg, ports) => {
+        asked.push(msg);
+        ports[0].postMessage(true);
+      };
+      setTimeout(() => {
+        reg.installing = null;
+        reg.active = next;
+        next.state = 'activated';
+        next.dispatchEvent(new Event('statechange'));
+      }, 10);
+    },
+  };
+  const sw = { register: async () => reg, getRegistration: async () => reg };
+  Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: sw });
+  globalThis.location = new URL('app/#settings', SW_URL);
+  t.after(() => {
+    delete navigator.serviceWorker;
+    delete globalThis.location;
+  });
+  assert.equal(await keepOffline(500), 'ready');
+  assert.deepEqual(asked, [{ type: 'offline-copy', repair: true }]);
+});
+
+test('a first worker that is still saving at the time limit is not called a failure', async (t) => {
+  for (const [state, expected] of [['installing', 'unknown'], ['redundant', 'failed']]) {
+    const worker = Object.assign(new EventTarget(), { state });
+    const reg = { scope: SW_URL.replace('sw.js', ''), active: null, waiting: null, installing: worker };
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { register: async () => reg, getRegistration: async () => reg } });
+    globalThis.location = new URL('app/#settings', SW_URL);
+    t.after(() => {
+      delete navigator.serviceWorker;
+      delete globalThis.location;
+    });
+    assert.equal(await keepOffline(30), expected);
+    // The browser lets go of a worker that failed; Settings asks again when it opens.
+    if (state === 'redundant') reg.installing = null;
+    assert.equal(await checkOffline(), expected);
+  }
+});
 
 test('Delete all unregisters only the worker for the practice room', async (t) => {
   const removed = [];
