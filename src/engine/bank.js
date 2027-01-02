@@ -52,7 +52,12 @@ export function normalizeTopic(line) {
  * @param {string} text
  */
 export function topicKey(text) {
-  return normalizeTopic(text)
+  return textKey(normalizeTopic(text));
+}
+
+/** Compare already stored text without stripping list markers that older versions kept. @param {string} text */
+function textKey(text) {
+  return text
     .toLowerCase()
     .replace(/[\u2018\u2019\u201B]/g, "'")
     .replace(/[\u201C\u201D\u201F]/g, '"')
@@ -260,18 +265,23 @@ function freeId(id, used) {
  * @param {Topic[]} incoming
  */
 export function mergeTopics(bank, incoming) {
+  return mergeBy(bank, incoming, topicKey);
+}
+
+/** @param {Topic[]} bank @param {Topic[]} incoming @param {(text: string) => string} keyFor */
+function mergeBy(bank, incoming, keyFor) {
   const byKey = new Map();
   const out = bank.map((t) => ({ ...t, tags: [...t.tags] }));
   const used = new Set();
   for (const t of out) {
-    byKey.set(topicKey(t.text), t);
+    byKey.set(keyFor(t.text), t);
     used.add(t.id);
   }
   let added = 0;
   let duplicate = 0;
   let overLimit = 0;
   for (const t of incoming) {
-    const key = topicKey(t.text);
+    const key = keyFor(t.text);
     const existing = byKey.get(key);
     if (existing) {
       duplicate += 1;
@@ -300,7 +310,7 @@ export function mergeTopics(bank, incoming) {
  */
 export function removeTopic(bank, text) {
   const key = topicKey(text);
-  const removed = bank.find((t) => topicKey(t.text) === key) || null;
+  const removed = bank.find((t) => t.text === text) || bank.find((t) => topicKey(t.text) === key) || null;
   return { bank: bank.filter((t) => t !== removed), removed };
 }
 
@@ -312,7 +322,8 @@ export function removeTopic(bank, text) {
  * @param {number} index where it was
  */
 export function restoreTopic(bank, topic, index) {
-  const merged = mergeTopics(bank, [topic]);
+  // A stored pair like "1000. Why?" and "Why?" must survive Undo, even though a new paste would merge them.
+  const merged = mergeBy(bank, [topic], textKey);
   if (merged.overLimit) throw new BankError('full', `Your topic bank is full at ${LIMITS.bankTopics} topics, so that topic could not be put back. Remove one and add it again.`);
   if (merged.added) merged.bank.splice(index, 0, .../** @type {Topic[]} */ ([merged.bank.pop()]));
   return merged.bank;

@@ -296,3 +296,17 @@ test('long list numbers are markers but numbers in the question stay', () => {
   assert.deepEqual(topics.map((t) => t.text), ['Same question?', '2024 was a turning point?', '1000 days of war: what changed?']);
   assert.equal(dropped.duplicate, 3);
 });
+
+test('Remove and Undo keep both stored cards when a long marker now gives them the same key', () => {
+  const pair = [
+    { id: 'first', text: 'Same issue?', tags: ['first'] },
+    { id: 'second', text: '1000. Same issue?', tags: ['second'] },
+  ];
+  for (const [index, card] of pair.entries()) {
+    const { bank, removed } = removeTopic(pair, card.text);
+    assert.deepEqual(removed, card);
+    assert.deepEqual(bank, [pair[1 - index]]);
+    assert.deepEqual(restoreTopic(bank, removed, index), pair);
+    assert.deepEqual(restoreTopic(pair, removed, index), pair);
+  }
+});
