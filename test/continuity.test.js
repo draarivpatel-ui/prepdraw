@@ -39,3 +39,63 @@ test('turning recording off during speech releases the microphone and keeps the 
     await chrome.close();
   }
 });
+
+async function wipe(page) {
+  await visit(page, 'log');
+  await click(page, '#wipe');
+  await wait(page, `!document.getElementById('wipe-confirm').hidden`);
+  await click(page, '#wipe-yes');
+  await wait(page, `!document.getElementById('wipe-result').hidden`, 15000);
+  return text(page, 'wipe-result');
+}
+
+// Move the two clocks together, without changing the browser's own timer queue.
+const clock = `(() => {
+  let ms = 0;
+  const start = Date.now();
+  Date.now = () => start + ms;
+  Object.defineProperties(performance, { timeOrigin: { value: start }, now: { value: () => ms } });
+  window.advance = (by) => { ms += by; document.dispatchEvent(new Event('resume')); };
+})();`;
+
+async function prep(page) {
+  await click(page, '#empty-starter');
+  await wait(page, `!document.getElementById('deal').disabled`);
+  await click(page, '#deal');
+  await wait(page, `document.querySelector('.card:enabled') !== null`);
+  await click(page, '.card:enabled');
+  await wait(page, `!document.getElementById('screen-prep').hidden`);
+}
+
+test('Delete all in a second tab stops prep before the next cue can save the outline again', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom({ init: clock });
+  try {
+    const tab = await openSecondTab(chrome);
+    await prep(page);
+    await page.evaluate(`const answer = document.getElementById('o-answer'); answer.value = 'First point'; answer.dispatchEvent(new Event('input'))`);
+    await wipe(tab);
+    await page.evaluate('advance(300000)');
+    assert.deepEqual(await tab.evaluate(`Object.keys(localStorage).filter(k => k.startsWith('prepdraw:'))`), []);
+    assert.equal(await page.evaluate(`document.getElementById('screen-setup').hidden`), false);
+    assert.match(await text(page, 'toast-text'), /deleted in another tab/i);
+    assert.deepEqual(await pageErrors(page), []);
+  } finally {
+    await chrome.close();
+  }
+});
+
+test('Delete all in a second tab closes the microphone and discards the final slice', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom({ init: fakeMicScript() });
+  try {
+    const tab = await openSecondTab(chrome);
+    await record(page);
+    await wipe(tab);
+    await new Promise((resolve) => setTimeout(resolve, 2200));
+    assert.deepEqual(await tab.evaluate(RECORDINGS), []);
+    assert.equal(await page.evaluate('window.__mic.open'), 0);
+    assert.match(await text(page, 'toast-text'), /deleted in another tab/i);
+    assert.deepEqual(await pageErrors(page), []);
+  } finally {
+    await chrome.close();
+  }
+});

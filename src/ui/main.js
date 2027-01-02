@@ -564,8 +564,10 @@ async function choose(index) {
   saveRound();
   chosen.dataset.chosen = 'true';
   for (const c of cardEls) /** @type {HTMLButtonElement} */ (c).disabled = true;
+  const started = generation;
   try {
     await motion.choose(chosen, cardEls.filter((c) => c !== chosen));
+    if (started !== generation) return;
     const from = chosen.getBoundingClientRect();
     renderStages();
     showScreen('prep');
@@ -925,6 +927,7 @@ async function beginRecording() {
   const r = app.round;
   if (!app.settings.record || recordingBlocked() || !r || r.phase !== 'speech' || typeof r.id !== 'string') return;
   const attempt = ++recordingAttempt;
+  const started = generation;
   let roundId = r.id;
   const startedAt = now();
   const mine = () => attempt === recordingAttempt && app.settings.record && !!app.round && app.round.id === roundId && app.round.phase === 'speech' && app.round.speech.status === 'running';
@@ -947,6 +950,8 @@ async function beginRecording() {
   let full = false;
   // Writes go one at a time; while one runs, only the newest recording waits (each holds everything so far).
   const keep = (blob, partial) => {
+    // Everything deleted meanwhile: nothing more is written, and a write in flight adds nothing to this round's set.
+    if (started !== generation) return writing || Promise.resolve();
     latest = { blob, partial };
     if (!writing) {
       writing = (async () => {
@@ -957,7 +962,9 @@ async function beginRecording() {
             // Saved as one piece of bytes. Chrome on Linux (159) can crash as a whole when a Blob made of earlier Blobs,
             // which is what a running recording is, goes into the database.
             const blob = new Blob([await job.blob.arrayBuffer()], { type: job.blob.type });
+            if (started !== generation) continue;
             await app.store.recordings.put({ id, roundId, blob, mime: job.blob.type || 'audio/webm', durationMs: Math.max(0, Math.round(now() - startedAt)), partial: job.partial });
+            if (started !== generation) continue;
             app.recordingIds.add(roundId);
           } catch (e) {
             if (full) continue;
@@ -1050,10 +1057,13 @@ async function getRecording(roundId) {
 /** Gives a round saved under a new id the recording it had, and leaves the first where it is. */
 async function copyRecording(round, newId) {
   if (!round.recording || round.recording === 'off') return;
+  const started = generation;
   const rec = await getRecording(round.id);
   if (!rec) return;
   try {
+    if (started !== generation) return;
     await app.store.recordings.put({ ...rec, id: recordingKey(newId), roundId: newId });
+    if (started !== generation) return;
     app.recordingIds.add(newId);
   } catch {
     warn('Your round is saved, but its recording could not be copied to it. The recording is still in the Log, with the copy another tab saved.');
@@ -1285,14 +1295,18 @@ function finished(saved) {
 async function saveBallot() {
   if (phase() !== 'ballot' || app.busy) return;
   app.busy = true;
+  const started = generation;
   const problem = byId('ballot-problem');
   try {
     await app.recSaving;
+    if (started !== generation || !app.round) return;
     const record = R.toRecord(app.round, { id: typeof app.round.id === 'string' ? app.round.id : newRoundId(), now: now() });
     // Another tab may have saved this round with other notes or scores. That one stays, and this one goes beside it.
     const { saved, there, beside } = await app.store.rounds.saveBallot(record);
+    if (started !== generation) return;
     app.rounds = [saved, ...(beside ? [there] : []), ...app.rounds.filter((x) => x.id !== record.id)];
     if (beside) await copyRecording(app.round, saved.id);
+    if (started !== generation) return;
     app.round = null;
     saveRound();
     app.highlight = saved.id;
@@ -1333,7 +1347,9 @@ function abandon(what) {
   focusTitle('setup-title');
   toast(what === 'discard' ? 'Round discarded.' : 'Round abandoned.', async () => {
     // A deal or a choice may still be animating; let it finish before the round under it is swapped.
+    const started = generation;
     while (app.busy) await new Promise((ok) => setTimeout(ok, 50));
+    if (started !== generation) return;
     // Whatever runs now belongs to a newer deal (dealt inside the Undo time); stop it before the old round returns.
     stopTicker();
     if (app.decisionTicker) app.decisionTicker.stop();
@@ -1715,6 +1731,80 @@ function scoreDetails(r) {
 
 // Export and Delete all ------------------------------------------------------------------------------------------
 
+// Counts each reset of the room (a wipe here or in another tab), so a write or a motion that started before it can
+// tell it is stale and leave the fresh state alone.
+let generation = 0;
+
+/**
+ * Drops everything the room holds in memory, back to a fresh visit: the round, its timers and recording, the bank,
+ * the log and the settings. Writes nothing to storage; the caller knows what the storage already holds.
+ */
+function resetRoom() {
+  generation += 1;
+  recordingAttempt += 1;
+  logRead += 1;
+  stopTicker();
+  if (app.decisionTicker) app.decisionTicker.stop();
+  app.decisionTicker = null;
+  // The round goes before the recorder stops, so its final slice is not kept: everything is being deleted.
+  app.round = null;
+  if (app.recorder) {
+    app.recorder.rec.stop().catch(() => undefined);
+    app.recorder = null;
+  }
+  app.undo = null;
+  byId('toast').hidden = true;
+  byId('wipe-confirm').hidden = true;
+  byId('wipe-result').hidden = true;
+  closeLogPlayer();
+  loadAudio('ballot-audio', 'ballotUrl', null);
+  app.bank = [];
+  app.rounds = [];
+  app.recordingIds = new Set();
+  app.highlight = '';
+  app.settings = { ...DEFAULT_SETTINGS };
+  app.unsavedSettings = { seen: null, patch: {} };
+  applyLook();
+  byId('format-list').dataset.built = 'false';
+  byId('s-record-problem').hidden = true;
+  renderRecLine();
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
+}
+
+/** Notice ids already acted on: the channel and the storage event can carry the same one. */
+const wipeNotices = new Set();
+/** Notices that arrived while the room was still opening, replayed once it is up. */
+const pendingWipes = [];
+let opening = true;
+
+/** Another tab is deleting everything, or has: this tab's round, timers and copies go too, without writing back. */
+function otherTabWiped(id) {
+  if (typeof id !== 'string' || wipeNotices.has(id)) return;
+  if (opening) {
+    pendingWipes.push(id);
+    return;
+  }
+  wipeNotices.add(id);
+  if (id.startsWith('done:')) {
+    renderOffline('removed');
+    toast('Everything was deleted in another tab.', null, 8000);
+    return;
+  }
+  if (id.startsWith('partial:')) {
+    renderOffline('failed');
+    toast('Another tab could not delete everything. Try Delete all again.', null, 8000);
+    return;
+  }
+  if (!id.startsWith('start:')) return;
+  resetRoom();
+  app.store.forgetTab();
+  renderRound();
+  drawLog();
+  renderTopics();
+  if (app.view === 'settings') renderSettings();
+  toast('Another tab is deleting everything.', null, 8000);
+}
+
 /** Hands a file to the browser's downloads; nothing leaves the device. */
 function download(name, content, type) {
   const url = URL.createObjectURL(content instanceof Blob ? content : new Blob([content], { type }));
@@ -1768,35 +1858,20 @@ async function askWipe() {
 
 async function wipe() {
   byId('wipe-confirm').hidden = true;
-  if (app.recorder) {
-    app.recorder.rec.stop().catch(() => undefined);
-    app.recorder = null;
-  }
-  await app.recSaving;
-  closeLogPlayer();
-  loadAudio('ballot-audio', 'ballotUrl', null);
+  // The other tabs are told first, then this room resets at once, before anything is awaited: a timer or a
+  // recording that ends during the deletion must not save the round back into it.
+  app.store.notifyWipe('start');
+  resetRoom();
   const c = await app.store.counts();
-  stopTicker();
-  if (app.decisionTicker) app.decisionTicker.stop();
-  app.decisionTicker = null;
-  app.undo = null;
-  byId('toast').hidden = true;
+  await app.recSaving;
   // A worker still saving its files would put them back after the caches are cleared; let it finish first.
   await Promise.race([app.offlineSettled, new Promise((ok) => setTimeout(ok, 3000))]);
   const result = await app.store.wipeAll();
   const workerGone = await forget();
-  app.round = null;
-  app.bank = [];
-  app.rounds = [];
-  app.recordingIds = new Set();
-  app.highlight = '';
-  app.settings = { ...DEFAULT_SETTINGS };
-  app.unsavedSettings = { seen: null, patch: {} };
-  applyLook();
-  byId('format-list').dataset.built = 'false';
   renderOffline(workerGone ? 'removed' : app.offline);
   renderLog();
   const failed = [...result.failed, ...(workerGone ? [] : ['the offline copy'])];
+  app.store.notifyWipe(failed.length ? 'partial' : 'done');
   if (failed.length === 0) {
     showResult('wipe-result', `Everything Prepdraw kept in this browser is deleted: ${T.count(c.rounds, 'round')}, ${T.count(c.recordings, 'recording')}, ${T.count(c.topics, 'topic')}, your settings and the offline copy. Reload with a connection to use it offline again.`);
   } else {
@@ -1930,13 +2005,16 @@ function bindSettings() {
     }
     // The one moment Prepdraw asks for the microphone: the speaker has just turned recording on.
     box.disabled = true;
+    const started = generation;
     try {
       await checkMicrophone();
+      if (started !== generation) return;
       saveSettings({ record: true });
       say('');
       settingsSaved();
       askToKeep();
     } catch (e) {
+      if (started !== generation) return;
       box.checked = false;
       saveSettings({ record: false });
       say(micProblem(e));
@@ -2035,6 +2113,15 @@ function wire() {
   window.addEventListener('storage', (e) => {
     // Another tab saved settings or deleted everything: its choice is the newer one.
     if (e.key === null || e.key === `${PREFIX}settings`) app.unsavedSettings = { seen: null, patch: {} };
+    if (e.key === `${PREFIX}wipe` && e.newValue) {
+      let notice;
+      try {
+        notice = JSON.parse(e.newValue);
+      } catch {
+        notice = e.newValue;
+      }
+      otherTabWiped(notice);
+    }
     if (app.round && app.store.current.taken(e.key)) saveRound();
   });
   byId('deal').addEventListener('click', () => deal());
@@ -2171,7 +2258,7 @@ async function boot() {
   } catch {
     broadcast = null;
   }
-  app.store = await openStore({ storage, session, indexedDB: idb, caches: cacheStorage, storageManager, broadcast });
+  app.store = await openStore({ storage, session, indexedDB: idb, caches: cacheStorage, storageManager, broadcast, onWipe: otherTabWiped });
   app.settings = normalizeSettings(app.store.settings.get(DEFAULT_SETTINGS));
   applyLook();
   if (app.store.status.temporary) warn(MESSAGES.unavailable);
@@ -2183,21 +2270,28 @@ async function boot() {
   } catch (e) {
     warn(e && e.message ? e.message : MESSAGES.unavailable);
   }
-  app.round = R.restoreRound(app.store.current.get(finished), formats.ballot.categories);
+  // A delete-all that started while this tab opened leaves nothing to go back to, and restoring would save it again.
+  if (!pendingWipes.length) app.round = R.restoreRound(app.store.current.get(finished), formats.ballot.categories);
   // A recording cannot carry on across a reload; what it kept up to then stays with the round.
   if (app.round && (app.round.recording === 'on' || app.round.recording === 'starting')) app.round = { ...app.round, recording: 'interrupted' };
   await sweepRecordings();
   byId('notice').textContent = formats.notice;
   wire();
+  opening = false;
+  for (const id of pendingWipes) otherTabWiped(id);
   route();
   // Only reads whether the browser has agreed to keep the data; the request waits for a save (D41).
   app.store.keep.state().then(renderKeep);
   document.documentElement.dataset.ready = 'true';
   byId('loading').hidden = true;
   if (app.round && loggedCopies(app.round).length) toast('This round is already in the Log, but this copy is different. Saving it keeps both.', null, 8000);
+  if (pendingWipes.length) return;
   renderOffline('checking');
   app.offlineSettled = keepOffline();
-  renderOffline(await app.offlineSettled);
+  // A wipe while the worker answers has already said the copy is removed; a late answer must not overwrite that.
+  const started = generation;
+  const offline = await app.offlineSettled;
+  if (started === generation) renderOffline(offline);
 }
 
 /** The Offline line in Settings, and data-offline on the page for the tests. */
