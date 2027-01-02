@@ -268,3 +268,23 @@ for (const input of ['key', 'press', 'muted']) {
     }
   });
 }
+
+for (const outcome of ['done', 'partial']) {
+  test(`a tab that missed the start of Delete all forgets its round on ${outcome}`, { skip, timeout: 60000 }, async () => {
+    const { chrome, page } = await openRoom({ init: clock });
+    try {
+      await prep(page);
+      const tab = await openSecondTab(chrome);
+      // The receiving page has a running round but never saw the start notice.
+      await tab.evaluate(`localStorage.clear(); localStorage.setItem('prepdraw:v1:wipe', JSON.stringify('${outcome}:late')); localStorage.removeItem('prepdraw:v1:wipe')`);
+      await wait(page, `!document.getElementById('toast').hidden && /another tab/i.test(document.getElementById('toast-text').textContent)`);
+      await page.evaluate('advance(300000)');
+      assert.equal(await page.evaluate(`document.getElementById('screen-setup').hidden`), false);
+      assert.equal(await page.evaluate(`sessionStorage.getItem('prepdraw:v1:round')`), null);
+      assert.deepEqual(await tab.evaluate(`Object.keys(localStorage).filter(k => k.startsWith('prepdraw:v1:current'))`), []);
+      assert.deepEqual(await pageErrors(page), []);
+    } finally {
+      await chrome.close();
+    }
+  });
+}

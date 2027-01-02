@@ -962,8 +962,8 @@ export async function openStore({ storage = null, session = null, indexedDB = nu
     },
 
     /** Notify open tabs by channel and, where that is missing, a short-lived storage key. */
-    notifyWipe(state) {
-      const id = state + ':' + Math.random().toString(36).slice(2);
+    notifyWipe(state, token) {
+      const id = state + ':' + token;
       current.notify(id);
       try {
         kv.set('wipe', id);

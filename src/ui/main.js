@@ -1851,25 +1851,27 @@ function otherTabWiped(id) {
     pendingWipes.push(id);
     return;
   }
+  const [state, token] = id.split(':');
+  if (!token || !['start', 'done', 'partial'].includes(state)) return;
   wipeNotices.add(id);
-  if (id.startsWith('done:')) {
+  // A tab opened during deletion may see only the outcome. Reset once per deletion, whichever arrives first.
+  const start = `start:${token}`;
+  if (state === 'start' || !wipeNotices.has(start)) {
+    wipeNotices.add(start);
+    resetRoom();
+    app.store.forgetTab();
+    renderRound();
+    drawLog();
+    renderTopics();
+    if (app.view === 'settings') renderSettings();
+  }
+  if (state === 'done') {
     renderOffline('removed');
     toast('Everything was deleted in another tab.', null, 8000);
-    return;
-  }
-  if (id.startsWith('partial:')) {
+  } else if (state === 'partial') {
     renderOffline('failed');
     toast('Another tab could not delete everything. Try Delete all again.', null, 8000);
-    return;
-  }
-  if (!id.startsWith('start:')) return;
-  resetRoom();
-  app.store.forgetTab();
-  renderRound();
-  drawLog();
-  renderTopics();
-  if (app.view === 'settings') renderSettings();
-  toast('Another tab is deleting everything.', null, 8000);
+  } else toast('Another tab is deleting everything.', null, 8000);
 }
 
 /** Hands a file to the browser's downloads; nothing leaves the device. */
@@ -1927,7 +1929,8 @@ async function wipe() {
   byId('wipe-confirm').hidden = true;
   // The other tabs are told first, then this room resets at once, before anything is awaited: a timer or a
   // recording that ends during the deletion must not save the round back into it.
-  app.store.notifyWipe('start');
+  const token = Math.random().toString(36).slice(2);
+  app.store.notifyWipe('start', token);
   resetRoom();
   const c = await app.store.counts();
   await app.recSaving;
@@ -1938,7 +1941,7 @@ async function wipe() {
   renderOffline(workerGone ? 'removed' : app.offline);
   renderLog();
   const failed = [...result.failed, ...(workerGone ? [] : ['the offline copy'])];
-  app.store.notifyWipe(failed.length ? 'partial' : 'done');
+  app.store.notifyWipe(failed.length ? 'partial' : 'done', token);
   if (failed.length === 0) {
     showResult('wipe-result', `Everything Prepdraw kept in this browser is deleted: ${T.count(c.rounds, 'round')}, ${T.count(c.recordings, 'recording')}, ${T.count(c.topics, 'topic')}, your settings and the offline copy. Reload with a connection to use it offline again.`);
   } else {
@@ -2182,15 +2185,6 @@ function wire() {
   window.addEventListener('storage', (e) => {
     // Another tab saved settings or deleted everything: its choice is the newer one.
     if (e.key === null || e.key === `${PREFIX}settings`) app.unsavedSettings = { seen: null, patch: {} };
-    if (e.key === `${PREFIX}wipe` && e.newValue) {
-      let notice;
-      try {
-        notice = JSON.parse(e.newValue);
-      } catch {
-        notice = e.newValue;
-      }
-      otherTabWiped(notice);
-    }
     if (app.round && app.store.current.taken(e.key)) saveRound();
   });
   byId('deal').addEventListener('click', () => deal());
@@ -2292,6 +2286,17 @@ function wire() {
 }
 
 async function boot() {
+  window.addEventListener('storage', (e) => {
+    if (e.key === `${PREFIX}wipe` && e.newValue) {
+      let notice;
+      try {
+        notice = JSON.parse(e.newValue);
+      } catch {
+        notice = e.newValue;
+      }
+      otherTabWiped(notice);
+    }
+  });
   let storage = null;
   let session = null;
   let idb = null;
