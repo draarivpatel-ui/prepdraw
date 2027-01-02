@@ -34,7 +34,9 @@ export async function checkOffline(repair = false, timeoutMs = 3000) {
     if (!sw) return 'failed';
     const scope = new URL('../', location.href).href;
     const reg = await sw.getRegistration(scope);
-    if (!reg || reg.scope !== scope || !reg.active) return 'failed';
+    if (!reg || reg.scope !== scope) return 'failed';
+    // A first visit still saving its files is no failure.
+    if (!reg.active) return reg.installing || reg.waiting ? 'unknown' : 'failed';
     const worker = reg.active;
     return await new Promise((ok) => {
       const channel = new MessageChannel();

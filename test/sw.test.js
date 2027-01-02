@@ -8,7 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import vm from 'node:vm';
 import { REPO_ROOT } from './helpers/formats.js';
-import { forget, keepOffline } from '../src/ui/offline.js';
+import { checkOffline, forget, keepOffline } from '../src/ui/offline.js';
 
 const SOURCE = await readFile(join(REPO_ROOT, 'site', 'sw.js'), 'utf8');
 const ORIGIN = 'https://example.org';
@@ -58,6 +58,9 @@ test('a first worker that is still saving at the time limit is not called a fail
       delete globalThis.location;
     });
     assert.equal(await keepOffline(30), expected);
+    // The browser lets go of a worker that failed; Settings asks again when it opens.
+    if (state === 'redundant') reg.installing = null;
+    assert.equal(await checkOffline(), expected);
   }
 });
 
