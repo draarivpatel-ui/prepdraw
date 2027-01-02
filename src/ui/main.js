@@ -1944,6 +1944,10 @@ async function wipe() {
   app.store.notifyWipe(failed.length ? 'partial' : 'done', token);
   if (failed.length === 0) {
     showResult('wipe-result', `Everything Prepdraw kept in this browser is deleted: ${T.count(c.rounds, 'round')}, ${T.count(c.recordings, 'recording')}, ${T.count(c.topics, 'topic')}, your settings and the offline copy. Reload with a connection to use it offline again.`);
+  } else if (failed.includes('the browser database')) {
+    const other = failed.filter((name) => name !== 'the browser database');
+    const more = other.length ? ` Also not cleared: ${other.join(', ')}.` : '';
+    showResult('wipe-result', `Prepdraw cannot reach the browser database, so cannot tell what is there.${more} Clear this site's data to be sure.`, 'error');
   } else {
     showResult('wipe-result', `Some of it could not be deleted (${failed.join(', ')}). Close any other Prepdraw tab, reload this page and press Delete all again, or clear this site's data in your browser's settings.`, 'error');
   }

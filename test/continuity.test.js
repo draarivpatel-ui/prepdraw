@@ -141,7 +141,12 @@ for (const name of ['localStorage', 'indexedDB']) {
       await prep(page);
       await page.send('Page.addScriptToEvaluateOnNewDocument', { source: refuse(name) });
       await reload(page);
-      assert.match(await wipe(page), /could not be deleted/);
+      const message = await wipe(page);
+      if (name === 'indexedDB') {
+        assert.match(message, /cannot reach the browser database, so cannot tell what is there/i);
+        assert.match(message, /clear this site's data to be sure/i);
+        assert.doesNotMatch(message, /press Delete all again/i);
+      } else assert.match(message, /could not be deleted/);
       assert.deepEqual(await pageErrors(page), []);
     } finally {
       await chrome.close();
