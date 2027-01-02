@@ -298,6 +298,17 @@ test('long list numbers are markers but numbers in the question stay', () => {
   assert.equal(dropped.duplicate, 3);
 });
 
+test('pasting an older numbered list again tags every saved card it matches and adds none', () => {
+  const pair = [
+    { id: 'a', text: '1066. What changed?', tags: ['early'] },
+    { id: 'b', text: '1215. What changed?', tags: ['late'] },
+  ];
+  const { topics } = parseTopics('1066. What changed?\n1215. What changed?', { tags: ['new'] });
+  const { bank, added } = mergeTopics(pair, topics, { importing: true });
+  assert.equal(added, 0);
+  assert.deepEqual(bank, [{ ...pair[0], tags: ['early', 'new'] }, { ...pair[1], tags: ['late', 'new'] }]);
+});
+
 test('Remove and Undo keep both stored cards when a long marker now gives them the same key', () => {
   const pair = [
     { id: 'first', text: 'Same issue?', tags: ['first'] },

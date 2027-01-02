@@ -196,7 +196,7 @@ test('Download shown topics never widens a vanished tag to all topics', { skip, 
     await click(tab, '#t-download');
     await wait(tab, `document.getElementById('t-list').textContent.includes('Stay out')`);
     assert.deepEqual(await tab.evaluate('window.downloads'), []);
-    assert.match(await text(tab, 't-result'), /Tagged chosen, 0/);
+    assert.match(await text(tab, 't-result'), /No topics are tagged chosen now, so nothing was downloaded\./);
     assert.deepEqual(await pageErrors(tab), []);
   } finally {
     await chrome.close();
