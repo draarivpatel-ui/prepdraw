@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { click, seedDemoRounds, shiftRound, wait } from '../tools/e2e/app.js';
+import { click, press, seedDemoRounds, shiftRound, wait } from '../tools/e2e/app.js';
 import { openRoom, skip } from './helpers/room.js';
 
 const REFLOW_CHECK = `(() => {
@@ -35,6 +35,33 @@ const REFLOW_CHECK = `(() => {
   }
   return { problems, scrollWidth: html.scrollWidth, clientWidth: html.clientWidth };
 })()`;
+
+test('phone headers keep four separate 44 px links beside the wordmark', { skip }, async () => {
+  const { chrome, page } = await openRoom({ width: 320, height: 640 });
+  try {
+    for (const [width, height] of [[320, 844], [390, 844], [844, 390]]) {
+      await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
+      await page.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+      const links = await page.evaluate(`[...document.querySelectorAll('.bar a')].map(a => {
+        const { top, left, right, width, height } = a.getBoundingClientRect();
+        return { name: a.textContent, top, left, right, width, height };
+      })`);
+      assert.deepEqual(links.map((a) => a.name), ['Prepdraw', 'Round', 'Topics', 'Log', 'Settings']);
+      for (const [i, a] of links.entries()) {
+        assert.ok(a.width >= 44 && a.height >= 44, `${width}: ${JSON.stringify(a)}`);
+        assert.ok(a.top === links[0].top && a.right <= width && a.left >= (links[i - 1]?.right ?? 0), JSON.stringify(links));
+      }
+      await page.evaluate(`document.querySelector('[data-nav="topics"]').focus()`);
+      await press(page, 'Tab');
+      assert.ok(await page.evaluate(`(() => {
+        const a = document.activeElement;
+        return a.matches('[data-nav="log"]:focus-visible') && getComputedStyle(a).outlineStyle !== 'none';
+      })()`));
+    }
+  } finally {
+    await chrome.close();
+  }
+});
 
 test('standalone links keep a 24 px target at ordinary browser text', { skip }, async () => {
   const { chrome, page } = await openRoom({ width: 320, height: 640 });
