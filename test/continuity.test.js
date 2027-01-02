@@ -133,3 +133,18 @@ test('when only local storage is refused the room warns before the first draft',
     await chrome.close();
   }
 });
+
+for (const name of ['localStorage', 'indexedDB']) {
+  test(`Delete all reports incomplete deletion when ${name} becomes inaccessible`, { skip, timeout: 60000 }, async () => {
+    const { chrome, page } = await openRoom();
+    try {
+      await prep(page);
+      await page.send('Page.addScriptToEvaluateOnNewDocument', { source: refuse(name) });
+      await reload(page);
+      assert.match(await wipe(page), /could not be deleted/);
+      assert.deepEqual(await pageErrors(page), []);
+    } finally {
+      await chrome.close();
+    }
+  });
+}

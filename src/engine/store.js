@@ -989,8 +989,8 @@ export async function openStore({ storage = null, session = null, indexedDB = nu
      */
     async wipeAll() {
       const failed = [];
-      // Clearing fallback storage cannot clear rounds or recordings from an earlier database session.
-      if (dbProblem) failed.push('the browser database');
+      // Clearing fallback storage cannot clear rounds or recordings kept in a database this visit cannot open.
+      if (!db) failed.push('the browser database');
       for (const [name, t] of Object.entries(tables)) {
         if (!t) continue;
         try {
@@ -1006,6 +1006,8 @@ export async function openStore({ storage = null, session = null, indexedDB = nu
       } catch {
         failed.push('settings');
       }
+      // Clearing the memory fallback cannot remove a previous visit's local data.
+      if (!kv.persistent) failed.push('settings and the round in progress');
       if (caches) {
         try {
           for (const key of await caches.keys()) if (key.startsWith(CACHE_PREFIX)) await caches.delete(key);
