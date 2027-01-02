@@ -186,3 +186,28 @@ test('Undo after abandoning a recorded speech explains why the microphone is off
     await chrome.close();
   }
 });
+
+test('exactly 7:30 is still within grace on screen, on the ballot and in the log', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom({ init: clock });
+  try {
+    await click(page, '#format-nsda-usx');
+    await toSpeech(page);
+    await click(page, '#speech-start');
+    await page.evaluate('advance(450000)');
+    assert.match(await text(page, 'speech-standing'), /^Grace period/);
+    await click(page, '#speech-stop');
+    assert.match(await text(page, 'ballot-summary'), /In the grace period/);
+    await saveRound(page);
+    const record = await page.evaluate(`(async () => {
+      const { openStore } = await import(new URL('../js/engine/store.js', location.href).href);
+      const store = await openStore({ storage: localStorage, indexedDB });
+      const [round] = await store.rounds.list();
+      store.close();
+      return [round.speechMs, round.overLimit];
+    })()`);
+    assert.deepEqual(record, [450000, false]);
+    assert.deepEqual(await pageErrors(page), []);
+  } finally {
+    await chrome.close();
+  }
+});

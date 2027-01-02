@@ -746,7 +746,7 @@ function standingText(standing, preset, v) {
 function speechStandingFor(r, v) {
   const limit = r.preset.speechMaxSeconds * 1000;
   if (v.elapsedMs < limit) return 'within';
-  if (r.preset.overtimeMode === 'grace' && r.preset.graceSeconds) return v.elapsedMs < limit + r.preset.graceSeconds * 1000 ? 'grace' : 'over';
+  if (r.preset.overtimeMode === 'grace' && r.preset.graceSeconds) return v.elapsedMs <= limit + r.preset.graceSeconds * 1000 ? 'grace' : 'over';
   return 'sentence';
 }
 
