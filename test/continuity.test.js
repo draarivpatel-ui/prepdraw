@@ -117,3 +117,19 @@ test('prep cues and the end of prep still sound after a reload in Settings', { s
     await chrome.close();
   }
 });
+
+const refuse = (name) => `Object.defineProperty(window, '${name}', { get() { throw new DOMException('Refused', 'SecurityError'); } });`;
+
+test('when only local storage is refused the room warns before the first draft', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom({ init: refuse('localStorage') });
+  try {
+    assert.equal(await page.evaluate(`document.getElementById('storage-warning').hidden`), false);
+    assert.match(await text(page, 'storage-warning'), /round in progress/i);
+    await prep(page);
+    await reload(page);
+    assert.equal(await page.evaluate(`document.getElementById('deal').disabled`), false, 'the bank still saves');
+    assert.deepEqual(await pageErrors(page), []);
+  } finally {
+    await chrome.close();
+  }
+});

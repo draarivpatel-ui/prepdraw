@@ -2262,6 +2262,7 @@ async function boot() {
   app.settings = normalizeSettings(app.store.settings.get(DEFAULT_SETTINGS));
   applyLook();
   if (app.store.status.temporary) warn(MESSAGES.unavailable);
+  else if (app.store.status.settings === 'memory') warn('This browser cannot save settings or the round in progress. Keep this page open until you save the round.');
   else if (app.store.status.mergeProblem) warn(app.store.status.mergeProblem);
   try {
     app.bank = await app.store.topics.list();
