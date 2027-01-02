@@ -32,7 +32,8 @@ const INVISIBLE = /[\u200B-\u200D\u2060\uFEFF\u00AD]/g;
 // Control characters except tab (turned into a space below).
 const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g;
 // One or more list markers at the start of a line: "1.", "1)", "(1)", "-", "*", a bullet, or "Q1:".
-const MARKER = /^(?:(?:\(?\d+[.)]|[-*\u2022\u25E6\u2023\u2043\u2219]|q\d+[:.)])\s+)+/i;
+// Leave years from 1900 to 2099 in the question, even before a period or closing parenthesis.
+const MARKER = /^(?:(?:\(?(?!(?:19|20)\d{2}[.)])\d+[.)]|[-*\u2022\u25E6\u2023\u2043\u2219]|q\d+[:.)])\s+)+/i;
 
 /**
  * Cleans one line into topic text: invisible characters out, spaces collapsed, leading list markers removed.
