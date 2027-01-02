@@ -1979,7 +1979,8 @@ input[type="number"] {
   }
 }
 
-@media (max-width: 23rem) {
+/* A narrow phone with ordinary text. With large text the words keep their size and the links wrap. */
+@media (min-width: 19em) and (max-width: 368px) {
   .bar:not(.bar-edge) {
     padding-inline: var(--space-xs);
   }
