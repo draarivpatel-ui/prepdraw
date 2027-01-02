@@ -215,7 +215,7 @@ function route() {
     else a.removeAttribute('aria-current');
   }
   if (app.view === 'round') renderRound();
-  if (app.view === 'topics') renderTopics();
+  if (app.view === 'topics') refreshTopics(true);
   if (app.view === 'log') renderLog();
   if (app.view === 'settings') renderSettings();
   renderRecLine();
@@ -1365,15 +1365,47 @@ function abandon(what) {
 
 // Topics ----------------------------------------------------------------------------------------------------------
 
+// Counts each read and each change of the bank, so a slower read never puts back what a newer one already replaced.
+let bankRead = 0;
+
+/** Orders the stored bank as the bank on screen: topics keep their places here, and ones not seen yet come last. */
+function inBankOrder() {
+  const place = new Map(app.bank.map((t, i) => [t.id, i]));
+  const at = (t) => place.get(t.id) ?? place.size;
+  return (a, b) => at(a) - at(b);
+}
+
+/**
+ * Reads the bank again, so topics another tab added or removed show here. Redraws only when the bank truly changed:
+ * an identical answer leaves the list and its focus exactly as they are.
+ */
+async function refreshTopics(opening = false) {
+  const read = ++bankRead;
+  try {
+    const bank = (await app.store.topics.list()).sort(inBankOrder());
+    if (read !== bankRead) return false;
+    if (opening || !byId('topics-count').textContent || JSON.stringify(bank) !== JSON.stringify(app.bank)) {
+      app.bank = bank;
+      renderTopics();
+    }
+    return true;
+  } catch (e) {
+    result(['Topics could not be read. Reload the page and try again.'], 'error');
+    return false;
+  }
+}
+
 /**
  * Applies one change to the stored bank, so topics another tab added or removed since this one read them stay as that
  * tab left them. The list keeps its order here; topics from another tab come last.
  * @param {(bank: any[]) => any[]} change
  */
 async function changeBank(change) {
-  const place = new Map(app.bank.map((t, i) => [t.id, i]));
-  const at = (t) => place.get(t.id) ?? place.size;
-  app.bank = await app.store.topics.update((stored) => change(stored.sort((a, b) => at(a) - at(b))));
+  const started = generation;
+  const bank = await app.store.topics.update((stored) => change(stored.sort(inBankOrder())));
+  // A read that was in flight while this changed the bank must not put the older list back.
+  bankRead += 1;
+  if (started === generation) app.bank = bank;
 }
 
 function result(lines, tone = '') {
@@ -1743,6 +1775,7 @@ function resetRoom() {
   generation += 1;
   recordingAttempt += 1;
   logRead += 1;
+  bankRead += 1;
   stopTicker();
   if (app.decisionTicker) app.decisionTicker.stop();
   app.decisionTicker = null;
@@ -2094,6 +2127,7 @@ function redeal() {
 /** After the tab was hidden or the laptop slept: re-anchor the clock and redraw at once. */
 function wake() {
   clock.resync();
+  if (app.view === 'topics' && !document.hidden) refreshTopics();
   const r = app.round;
   if (!r) return;
   if (app.ticker && r.phase === 'prep' && app.ticker.kind === 'prep') app.ticker.update(r.prep);
@@ -2167,7 +2201,8 @@ function wire() {
     app.tagFilter = byId('t-filter').value;
     renderTopics();
   });
-  byId('t-download').addEventListener('click', () => {
+  byId('t-download').addEventListener('click', async () => {
+    if (!(await refreshTopics())) return;
     const shown = shownTopics();
     if (!shown.length) return;
     download('prepdraw-topics.txt', shown.map((t) => t.text).join('\n') + '\n', 'text/plain;charset=utf-8');

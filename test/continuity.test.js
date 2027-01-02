@@ -148,3 +148,26 @@ for (const name of ['localStorage', 'indexedDB']) {
     }
   });
 }
+
+test('Topics and its download follow additions and removals in another tab', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  try {
+    await addTopics(page, ['First?'], 1);
+    await visit(page, 'round');
+    const tab = await openSecondTab(chrome);
+    await addTopics(tab, ['Second?'], 2);
+    await visit(page, 'topics');
+    await wait(page, `document.querySelectorAll('#t-list li').length === 2`, 3000);
+    await click(tab, '#t-list button[aria-label="Remove topic: First?"]');
+    await wait(tab, `document.querySelectorAll('#t-list li').length === 1`);
+    await page.evaluate(`URL.createObjectURL = (blob) => { window.downloaded = blob.text(); return 'about:blank'; };
+      HTMLAnchorElement.prototype.click = () => {};`);
+    await click(page, '#t-download');
+    await wait(page, 'window.downloaded');
+    assert.equal(await page.evaluate('window.downloaded'), 'Second?\n');
+    assert.deepEqual(await listed(page), ['Second?']);
+    assert.deepEqual(await pageErrors(page), []);
+  } finally {
+    await chrome.close();
+  }
+});

@@ -38,7 +38,7 @@ test('two tabs: removing a topic in one keeps the topics added in the other', { 
     const tab = await openSecondTab(chrome);
     await addTopics(page, ['Invented topic C?'], 3);
     await tab.evaluate(`location.hash = '#topics'`);
-    await wait(tab, `document.querySelectorAll('#t-list li').length === 2`);
+    await wait(tab, `document.querySelectorAll('#t-list li').length === 3`);
     await click(tab, `#t-list button[aria-label="Remove topic: Invented topic A?"]`);
     await wait(tab, `![...document.querySelectorAll('#t-list li')].some((li) => li.textContent.includes('Invented topic A?'))`);
     await reload(page);
