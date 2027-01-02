@@ -34,6 +34,8 @@ test('turning recording off during speech releases the microphone and keeps the 
     assert.match(await text(page, 'speech-rec'), /stopped/i);
     await click(page, '#speech-stop');
     await wait(page, `document.getElementById('ballot-audio').src.startsWith('blob:')`);
+    await visit(page, 'settings');
+    assert.equal(await page.evaluate(`document.getElementById('s-record-problem').hidden`), true);
     assert.deepEqual(await pageErrors(page), []);
   } finally {
     await chrome.close();

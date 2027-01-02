@@ -898,6 +898,8 @@ function toggleFullscreen() {
 
 // Recording -------------------------------------------------------------------------------------------------------
 
+const RECORDING_STOPPED = 'Recording stopped. The microphone is off.';
+
 const recordingKey = (roundId) => `rec-${roundId}`;
 
 // Counts each try at recording and each stop of one, so a late answer from the browser (a permission prompt left
@@ -937,7 +939,7 @@ function renderRecLine() {
     state = 'recording';
   } else if (r.recording === 'starting') text = 'Starting the recording.';
   else if (r.recording === 'stopped') {
-    text = r.recordingNote || 'Recording stopped. The microphone is off.';
+    text = r.recordingNote || RECORDING_STOPPED;
     state = 'problem';
   } else if (blocked) {
     text = `Recording is on in Settings, but ${blocked.charAt(0).toLowerCase()}${blocked.slice(1)}`;
@@ -1049,6 +1051,11 @@ async function beginRecording() {
 
 /** Stops a recording in progress and keeps it; the ballot waits on app.recSaving before it shows or saves. */
 function finishRecording() {
+  const problem = byId('s-record-problem');
+  if (problem.textContent === RECORDING_STOPPED) {
+    problem.hidden = true;
+    problem.textContent = '';
+  }
   recordingAttempt += 1;
   const rec = app.recorder;
   if (!rec) return;
@@ -2066,7 +2073,7 @@ function bindSettings() {
       saveSettings({ record: false });
       const active = app.recorder || app.round?.recording === 'starting';
       finishRecording();
-      const note = active ? 'Recording stopped. The microphone is off.' : '';
+      const note = active ? RECORDING_STOPPED : '';
       if (active) setRecording('stopped', note);
       say(note);
       settingsSaved();
