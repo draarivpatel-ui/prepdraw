@@ -12,7 +12,7 @@ import { MESSAGES, PREFIX, openStore } from '../engine/store.js';
 import { exportFileName, toCSV, toJSON } from '../engine/export.js';
 import { STARTER, starterTags } from '../engine/starter.js';
 import { makeAnnouncer } from './announcer.js';
-import { OFFLINE_TEXT, checkOffline, forget, keepOffline } from './offline.js';
+import * as offline from './offline.js';
 import { checkMicrophone, extensionFor, micProblem, recordingProblem, startRecording } from './recorder.js';
 import { runTicker } from './ticker.js';
 import { makeTimeSource } from './timesource.js';
@@ -21,6 +21,8 @@ import * as T from './text.js';
 import { byId, el, focusAfterUndo, nextFrame, reducedMotion, typingInto } from './dom.js';
 import * as motion from './motion.js';
 import * as sound from './sound.js';
+
+const { OFFLINE_TEXT, forget, keepOffline, checkOffline = keepOffline } = offline;
 
 const CLOCK_BACK_KEY = `${PREFIX}clock-back`;
 
@@ -1361,8 +1363,7 @@ async function saveBallot() {
   }
 }
 
-function abandon(what) {
-  const kept = app.round;
+function leaveRecording(kept) {
   finishRecording();
   if (kept && kept.id) {
     // The recording of an abandoned or discarded round goes once its Undo has run out, unless Undo brought it back.
@@ -1374,6 +1375,11 @@ function abandon(what) {
       await removeRecording(kept.id);
     }, 8500);
   }
+}
+
+function abandon(what) {
+  const kept = app.round;
+  leaveRecording(kept);
   stopTicker();
   if (app.decisionTicker) app.decisionTicker.stop();
   app.decisionTicker = null;
@@ -1389,6 +1395,7 @@ function abandon(what) {
     while (app.busy) await new Promise((ok) => setTimeout(ok, 50));
     if (started !== generation) return;
     // Whatever runs now belongs to a newer deal (dealt inside the Undo time); stop it before the old round returns.
+    if (app.round) leaveRecording(app.round);
     stopTicker();
     if (app.decisionTicker) app.decisionTicker.stop();
     app.decisionTicker = null;
@@ -1398,6 +1405,7 @@ function abandon(what) {
       : kept;
     saveRound();
     renderRound();
+    renderRecLine();
     focusTitle(`${kept.phase}-title`);
     if (replaced) toast('Your round is back. The cards dealt after it were cleared.');
   });
@@ -1467,7 +1475,7 @@ async function addParsed(parsed, emptyMessage, notice = null) {
   }
   let merged;
   try {
-    await changeBank((bank) => (merged = mergeTopics(bank, parsed.topics)).bank);
+    await changeBank((bank) => (merged = mergeTopics(bank, parsed.topics, { importing: true })).bank);
   } catch (e) {
     result([e && e.message ? e.message : 'The topics could not be saved, so the bank is as it was. Try again, or free some space on this device.'], 'error');
     return false;
@@ -1541,8 +1549,8 @@ async function addStarter() {
   }
 }
 
-function shownTopics() {
-  return app.tagFilter ? app.bank.filter((t) => t.tags.includes(app.tagFilter)) : app.bank;
+function shownTopics(tag = app.tagFilter) {
+  return tag ? app.bank.filter((t) => t.tags.includes(tag)) : app.bank;
 }
 
 function renderTopics() {
@@ -2242,9 +2250,10 @@ function wire() {
     renderTopics();
   });
   byId('t-download').addEventListener('click', async () => {
+    const tag = app.tagFilter;
     if (!(await refreshTopics())) return;
-    const shown = shownTopics();
-    if (!shown.length) return;
+    const shown = shownTopics(tag);
+    if (!shown.length) return result([tag ? `Tagged ${tag}, 0` : 'No topics yet.']);
     download('prepdraw-topics.txt', shown.map((t) => t.text).join('\n') + '\n', 'text/plain;charset=utf-8');
   });
   byId('toast-undo').addEventListener('click', async (event) => {
