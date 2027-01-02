@@ -211,3 +211,25 @@ test('exactly 7:30 is still within grace on screen, on the ballot and in the log
     await chrome.close();
   }
 });
+
+test('Settings detects a missing offline page and an online visit repairs it', { skip, timeout: 60000 }, async () => {
+  const { chrome, page } = await openRoom();
+  try {
+    await wait(page, `document.documentElement.dataset.offline === 'ready'`, 20000);
+    assert.equal(await page.evaluate(`(async () => {
+      const [name] = await caches.keys();
+      return (await caches.open(name)).delete(new URL('./', location.href));
+    })()`), true);
+    await visit(page, 'settings');
+    await wait(page, `document.documentElement.dataset.offline === 'failed'`, 4000);
+    await reload(page);
+    await wait(page, `document.documentElement.dataset.offline === 'ready'`, 20000);
+    assert.ok(await page.evaluate(`caches.match(new URL('./', location.href)).then(Boolean)`));
+    await page.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    await reload(page);
+    assert.equal(await page.evaluate('document.documentElement.dataset.ready'), 'true');
+    assert.deepEqual(await pageErrors(page), []);
+  } finally {
+    await chrome.close();
+  }
+});

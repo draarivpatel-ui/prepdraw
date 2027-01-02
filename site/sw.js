@@ -24,12 +24,16 @@ function keyFor(url) {
   return new URL(path, url.origin).href;
 }
 
+/** The files the offline copy must hold, as requests inside this worker's own folder, refetched at install. */
+function fileRequests() {
+  return FILES.map((f) => new URL(f, SCOPE)).filter(mine).map((u) => new Request(u.href, { cache: 'reload' }));
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
-      const requests = FILES.map((f) => new URL(f, SCOPE)).filter(mine).map((u) => new Request(u.href, { cache: 'reload' }));
       const cache = await caches.open(CACHE);
-      await cache.addAll(requests);
+      await cache.addAll(fileRequests());
       await self.skipWaiting();
     })(),
   );
@@ -40,6 +44,33 @@ self.addEventListener('activate', (event) => {
     (async () => {
       for (const name of await caches.keys()) if (name.startsWith('prepdraw-') && name !== CACHE) await caches.delete(name);
       await self.clients.claim();
+    })(),
+  );
+});
+
+// The page asks over a MessageChannel whether the offline copy is whole: every file of this version in the cache,
+// the practice room among them. With repair: true a copy that misses a file is saved again first. The answer is a
+// plain boolean; a cache that cannot be read at all answers false.
+self.addEventListener('message', (event) => {
+  if (event.data?.type !== 'offline-copy' || !event.ports[0]) return;
+  event.waitUntil(
+    (async () => {
+      let ready = false;
+      try {
+        const cache = await caches.open(CACHE);
+        const files = fileRequests();
+        const complete = async () =>
+          files.some((r) => r.url === new URL('app/', SCOPE).href) &&
+          (await Promise.all(files.map((r) => cache.match(r)))).every((response) => response?.ok);
+        ready = await complete();
+        if (!ready && event.data.repair) {
+          await cache.addAll(files);
+          ready = await complete();
+        }
+      } catch {
+        // A registered worker alone does not mean the files are there.
+      }
+      event.ports[0].postMessage(ready);
     })(),
   );
 });

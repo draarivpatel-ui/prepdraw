@@ -12,7 +12,7 @@ import { MESSAGES, PREFIX, openStore } from '../engine/store.js';
 import { exportFileName, toCSV, toJSON } from '../engine/export.js';
 import { STARTER, starterTags } from '../engine/starter.js';
 import { makeAnnouncer } from './announcer.js';
-import { OFFLINE_TEXT, forget, keepOffline } from './offline.js';
+import { OFFLINE_TEXT, checkOffline, forget, keepOffline } from './offline.js';
 import { checkMicrophone, extensionFor, micProblem, recordingProblem, startRecording } from './recorder.js';
 import { runTicker } from './ticker.js';
 import { makeTimeSource } from './timesource.js';
@@ -217,7 +217,15 @@ function route() {
   if (app.view === 'round') renderRound();
   if (app.view === 'topics') refreshTopics(true);
   if (app.view === 'log') renderLog();
-  if (app.view === 'settings') renderSettings();
+  if (app.view === 'settings') {
+    renderSettings();
+    // Recheck on entry. Only an online visit should try to rebuild the copy.
+    if (app.offline === 'ready') {
+      checkOffline().then((state) => {
+        if (app.offline === 'ready') renderOffline(state);
+      });
+    }
+  }
   renderRecLine();
 }
 

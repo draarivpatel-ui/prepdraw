@@ -20,7 +20,44 @@ function container() {
 }
 
 /**
- * Registers the worker and resolves with 'ready', 'unsupported' or 'failed'. Never throws.
+ * Asks the active worker whether the offline copy is truly whole, over a MessageChannel. An activated worker only
+ * means its install finished; a file the browser later dropped from the cache (or a copy cleared by hand) is found
+ * here. With `repair` the worker saves the copy again before answering. Resolves 'ready' only when the worker itself
+ * answers true; a missing worker, no reply in time or any failure is 'failed'. Never throws.
+ * @param {boolean} [repair]
+ * @param {number} [timeoutMs]
+ */
+export async function checkOffline(repair = false, timeoutMs = 20000) {
+  try {
+    const sw = container();
+    if (!sw) return 'failed';
+    const scope = new URL('../', location.href).href;
+    const reg = await sw.getRegistration(scope);
+    if (!reg || reg.scope !== scope || !reg.active) return 'failed';
+    const worker = reg.active;
+    return await new Promise((ok) => {
+      const channel = new MessageChannel();
+      const finish = (state) => {
+        clearTimeout(timer);
+        channel.port1.close();
+        ok(state);
+      };
+      const timer = setTimeout(() => finish('failed'), timeoutMs);
+      channel.port1.onmessage = (event) => finish(event.data === true ? 'ready' : 'failed');
+      try {
+        worker.postMessage({ type: 'offline-copy', repair }, [channel.port2]);
+      } catch {
+        finish('failed');
+      }
+    });
+  } catch {
+    return 'failed';
+  }
+}
+
+/**
+ * Registers the worker and resolves with 'ready', 'unsupported' or 'failed'. Never throws. 'ready' is the worker's
+ * own answer that the copy is whole (repairing it first), never the activation alone.
  * @param {number} [timeoutMs]
  */
 export async function keepOffline(timeoutMs = 20000) {
@@ -29,7 +66,7 @@ export async function keepOffline(timeoutMs = 20000) {
   try {
     // The page is app/index.html, so the worker one folder up covers the home, privacy and app pages.
     const reg = await sw.register('../sw.js', { scope: '../' });
-    if (reg.active) return 'ready';
+    if (reg.active) return checkOffline(true, timeoutMs);
     const worker = reg.installing || reg.waiting;
     if (!worker) return 'failed';
     // A worker whose files could not all be saved ends 'redundant'; one that saved them ends 'activated'.
@@ -38,7 +75,7 @@ export async function keepOffline(timeoutMs = 20000) {
       const look = () => {
         if (worker.state === 'activated' || worker.state === 'redundant') {
           clearTimeout(timer);
-          ok(worker.state === 'activated' ? 'ready' : 'failed');
+          ok(worker.state === 'activated' ? checkOffline(true, timeoutMs) : 'failed');
         }
       };
       worker.addEventListener('statechange', look);
